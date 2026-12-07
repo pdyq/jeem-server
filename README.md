@@ -1,12 +1,46 @@
 # Jeem server
 
-The public web side of [Jeem](https://github.com/pdyq/Jeem): a small
-signature-fixture staging server, a desktop upload page, and a KaiOS install
-page.
+<img src="static/icons/icon-112.png" width="96" height="96" alt="Jeem logo">
+
+The public web side of [Jeem](https://github.com/pdyq/Jeem), version **1.0.0**:
+a small signature-fixture staging server, a desktop upload page, and a KaiOS
+install page. The hosted site is **[jeem.pdyq.fyi](https://jeem.pdyq.fyi)**.
+
+<img src="docs/screenshots/relay.png" width="720" alt="Jeem desktop staging page with a staged package and four-digit code">
 
 The server runs on port **8002**. It is designed to sit behind a Cloudflare
 Tunnel at `jeem.pdyq.fyi` while remaining reachable from a phone on the same
 Wi-Fi network.
+
+## Use the hosted site
+
+### On a KaiOS phone
+
+1. Open **[jeem.pdyq.fyi](https://jeem.pdyq.fyi)** in the phone browser.
+2. Select **Install Jeem** and accept the AppsManager prompt if it appears.
+3. If the page shows **Finish installation**, select **Open System Page**, then
+   type these commands in the System page's address bar, in order:
+
+   ```text
+   javascript:document.createElement('script')
+   javascript:document.write(name)
+   ```
+
+   The second command starts the JScalated loader staged by the page.
+
+Keep the phone online. The page downloads the test-signed build from the latest
+GitHub release. The System-page path requires a KaiOS 3.x build affected by the
+JScalated vulnerability, and the firmware must accept the test signature.
+
+### On a computer
+
+1. Open the site and drop an application ZIP on the upload panel.
+2. Select **Stage package** and note the four-digit **code** and **address**.
+3. On the phone, open Jeem → **Remote**, enter the address and code, then press
+   **Install**.
+
+The phone and computer must be on the same Wi-Fi network. Codes expire after ten
+minutes by default.
 
 ## What it does
 
@@ -16,13 +50,15 @@ Wi-Fi network.
 - **Phone on the same network:** enter the displayed address (`http://<lan-ip>:8002`)
   and code in Jeem's **Remote** tab. AppsManager downloads the package directly
   from this server.
-- **KaiOS browser:** the page detects KaiOS and shows an **Install Jeem**
-  action. It uses the Firefox OS/KaiOS package-install escalation
-  (`navigator.mozApps.installPackage`) when available, with a ZIP download
-  fallback. Some KaiOS builds also require the site origin in
-  `apps.serviceCenter.allowedOrigins` before the browser permits package
-  installation; add `https://jeem.pdyq.fyi` there if the install call is
-  blocked.
+- **KaiOS browser:** the page detects KaiOS and shows **Install Jeem**. It
+  tries `navigator.mozApps.installPackage` first. If the browser hides that
+  API, it stages the JScalated System-page loader, then installs through the
+  on-phone AppsManager service. The loader is carried in `window.name`; after
+  opening `system.localhost`, enter the two `javascript:` commands shown on
+  the page. The update manifest points at the latest
+  [pdyq/Jeem](https://github.com/pdyq/Jeem) GitHub release asset. This path
+  requires a KaiOS 3.x build affected by the JScalated vulnerability and still
+  depends on the phone accepting the test signature.
 
 Codes expire after ten minutes by default. Uploads are capped at 100 MiB and
 rate-limited to 20 per minute per client address.
@@ -46,20 +82,62 @@ Useful options:
 ./run.sh --base-url http://192.168.1.20:8002
 ./run.sh --ttl 600
 ./run.sh --no-sign
+./run.sh --jeem-release-url ""
 ```
 
 `--base-url` sets the phone-facing address used in update manifests. Leave it
 unset to let the server guess the LAN address. `--no-sign` rejects unsigned
-packages instead of applying the fixture.
+packages instead of applying the fixture. `--jeem-release-url` overrides the
+package URL baked into the KaiOS update manifest; an empty value serves the
+relay's local `releases/application.zip` instead of GitHub.
+
+## Run on login (macOS)
+
+Install per-user LaunchAgents so the relay and its Cloudflare Tunnel start at
+login and restart if they exit:
+
+```sh
+cd server
+./install-launchd.sh
+./install-cloudflared.sh
+```
+
+The agent labels are `fyi.pdyq.jeem-server` and `fyi.pdyq.jeem-tunnel`. Logs go
+to `~/Library/Logs/jeem-server.*.log` and `jeem-tunnel.*.log`. Remove them with:
+
+```sh
+launchctl bootout "gui/$(id -u)/fyi.pdyq.jeem-server"
+launchctl bootout "gui/$(id -u)/fyi.pdyq.jeem-tunnel"
+rm ~/Library/LaunchAgents/fyi.pdyq.jeem-server.plist
+rm ~/Library/LaunchAgents/fyi.pdyq.jeem-tunnel.plist
+```
+
+`install-cloudflared.sh` expects `cloudflared.yml` and the credentials file it
+references to already exist. The token-based `com.cloudflare.cloudflared`
+daemon is separate and is not modified.
 
 ## Release package
 
-The KaiOS install screen serves `releases/Jeem.zip`. Replace it with a new
-signed Jeem build when the app is released:
+The KaiOS install page installs the test-signed build from the latest GitHub
+release:
+
+```
+https://github.com/pdyq/Jeem/releases/latest/download/Jeem-signature-fixture.zip
+```
+
+The `pdyq/Jeem` `v1.0.0` release also publishes the unsigned `Jeem.zip` for
+people who sign packages themselves. The relay reads `releases/Jeem.zip` at
+startup for the version, display name, and package size used by the update
+manifest and `/api/config`. Keep that file in sync with the signed GitHub asset:
 
 ```sh
 cp ../dist/Jeem-signature-fixture.zip releases/Jeem.zip
 ```
+
+The KaiOS install will fail until the `pdyq/Jeem` repository and its
+`Jeem-signature-fixture.zip` release asset exist. To serve the relay's local
+signed copy instead (for LAN or offline use), start the server with
+`--jeem-release-url ""`.
 
 Do not commit generated `releases/application.zip` or
 `releases/update.webmanifest`; they are created at startup.
@@ -129,6 +207,16 @@ applies the test fixture, rate-limits clients, and stores packages only for the
 code TTL. It is still a convenience service, not a trust boundary. The
 signature fixture copies a public CMS container and is **not** authentic
 signing; acceptance depends on the target firmware.
+
+## Credits and license
+
+- System-page loader and AppsManager install flow:
+  [`JScalated`](https://github.com/Garbagebuild/JScalated) (MIT, Copyright 2026
+  Samuel Erwin); see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- Sideloading approach and local signing/hosting reference:
+  [`kai-sideload`](https://github.com/Samenal-sys/kai-sideload).
+- App: [`pdyq/Jeem`](https://github.com/pdyq/Jeem) (MIT).
+- Server source: [`LICENSE`](LICENSE) (MIT).
 
 ## Tests
 

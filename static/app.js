@@ -49,41 +49,12 @@
         node.className = 'status' + (kind ? ' is-' + kind : '');
     }
 
-    function setSoftkeys(left, center, right, centerDisabled, rightDisabled) {
-        text('soft-left', left);
-        text('soft-center', center);
-        text('soft-right', right);
-        byId('soft-left').disabled = false;
-        byId('soft-center').disabled = !!centerDisabled;
-        byId('soft-right').disabled = !!rightDisabled;
-    }
-
-    function configureSoftkeys() {
-        if (isKaiOS) {
-            var ready = config && config.jeem && config.jeem.available;
-            setSoftkeys('Back', ready ? 'Install' : 'Download', 'Reload', false, false);
-            return;
-        }
-        var center = selected ? (busy ? 'Staging' : 'Stage') : 'Choose ZIP';
-        setSoftkeys('Clear', center, 'Copy code', busy, !staged);
-    }
-
     function applyMode() {
         document.body.classList.remove('booting');
         document.body.classList.toggle('is-kaios', isKaiOS);
         document.body.classList.toggle('is-desktop', !isKaiOS);
         byId('kaios-panel').hidden = !isKaiOS;
         byId('desktop-panel').hidden = isKaiOS;
-        configureSoftkeys();
-    }
-
-    function setServerState(message, kind) {
-        var pill = byId('server-pill');
-        if (pill) {
-            pill.classList.remove('is-online', 'is-offline');
-            if (kind) pill.classList.add('is-' + kind);
-        }
-        text('server-state', message);
     }
 
     function loadConfig() {
@@ -102,24 +73,17 @@
             var address = lan.url || data.base_url || location.origin;
             var port = lan.port || 8002;
             var jeem = data.jeem || { available: false };
-            setServerState(isKaiOS ? 'Online' : ('Online · ' + (lan.ip || 'local') + ':' + port), 'online');
             text('phone-port', String(port));
-            text('kaios-server', (lan.ip || 'local') + ':' + port);
-            text('kaios-version', jeem.available ? ('Jeem ' + jeem.version) : 'Jeem release unavailable');
-            var download = byId('download-jeem');
-            if (download) download.href = jeem.package_url || '/jeem/application.zip';
             if (isKaiOS) {
                 text('kaios-copy', jeem.available
-                    ? 'Use the phone installer to add Jeem, then open its Remote tab to sideload a package.'
+                    ? 'Add the app to this phone.'
                     : 'The Jeem package is not available on this server yet.');
                 if (!jeem.available) setStatus('kaios-status', 'This server has no Jeem release package.', 'bad');
-                configureSoftkeys();
             }
             if (data.base_url && !address) text('phone-address', data.base_url);
             return data;
         }).catch(function (error) {
             if (timer) clearTimeout(timer);
-            setServerState('Offline', 'offline');
             setStatus('status', 'Could not reach the Jeem server: ' + (error && error.message || error), 'bad');
             if (isKaiOS) setStatus('kaios-status', 'Could not reach the Jeem server.', 'bad');
         });
@@ -159,7 +123,6 @@
         setStatus('status', '', '');
         byId('stage').disabled = false;
         hideResult();
-        configureSoftkeys();
     }
 
     function clearAll() {
@@ -171,7 +134,6 @@
         setStatus('status', '', '');
         byId('stage').disabled = true;
         hideResult();
-        configureSoftkeys();
     }
 
     function hideResult() {
@@ -211,7 +173,6 @@
         byId('result-empty').hidden = true;
         byId('result-ready').hidden = false;
         setStatus('status', 'Staged. Enter the code on the phone.', 'good');
-        configureSoftkeys();
     }
 
     function stagePackage() {
@@ -223,7 +184,6 @@
         busy = true;
         byId('stage').disabled = true;
         setStatus('status', 'Uploading and staging ' + selected.name + '…', '');
-        configureSoftkeys();
         fetch('/api/stage', {
             method: 'POST',
             headers: { 'Content-Type': 'application/zip' },
@@ -242,7 +202,6 @@
         }).then(function () {
             busy = false;
             byId('stage').disabled = !selected;
-            configureSoftkeys();
         });
     }
 
@@ -288,64 +247,66 @@
         }
     }
 
+    function stageJscalated(updateUrl) {
+        setStatus('kaios-status', 'Preparing the JScalated installer…', '');
+        fetch('/jscalated-installer.js?v=20261207g', { cache: 'no-store' }).then(function (response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.text();
+        }).then(function (source) {
+            if (!source || /<\/script/i.test(source)) {
+                throw new Error('The installer payload is invalid.');
+            }
+            var prelude = 'window.__JEEM_UPDATE_URL__=' + JSON.stringify(updateUrl) + ';\n';
+            var payload = '<script>' + prelude + source + '<' + '/script>';
+            window.name = payload;
+            if (window.name.length !== payload.length) {
+                throw new Error('The browser did not retain the complete loader.');
+            }
+            byId('kaios-install-view').hidden = true;
+            byId('kaios-exploit').hidden = false;
+            byId('open-system').href = 'http://system.localhost/proxy.html';
+            setStatus('exploit-status', 'Loader ready.', 'good');
+        }).catch(function (error) {
+            setStatus('kaios-status', 'Could not prepare the installer: ' +
+                (error && error.message || error), 'bad');
+        });
+    }
+
     function installJeem() {
         var jeem = config && config.jeem;
         if (!jeem || !jeem.available) {
             setStatus('kaios-status', 'This server has no Jeem release package.', 'bad');
             return;
         }
-        var url = jeem.update_url || '/jeem/update.webmanifest';
-        setStatus('kaios-status', 'Starting the phone installer…', '');
-        // Firefox OS/KaiOS package install is the escalated install path.
-        if (navigator.mozApps && typeof navigator.mozApps.installPackage === 'function') {
-            var request;
-            try {
-                request = navigator.mozApps.installPackage(url);
-            } catch (error) {
-                setStatus('kaios-status', 'Install failed: ' + (error && error.message || error), 'bad');
-                return;
-            }
-            if (!request) {
-                setStatus('kaios-status', 'The installer did not start.', 'bad');
-                return;
-            }
-            request.onsuccess = function () {
-                setStatus('kaios-status', 'Jeem is installing. Open it from the app list.', 'good');
-                toast('Jeem is installing');
-            };
-            request.onerror = function () {
-                var detail = request.error && (request.error.name || request.error.message);
-                setStatus('kaios-status', 'Install failed: ' + (detail || 'unknown error'), 'bad');
-            };
+        var updateUrl = jeem.update_url || '/jeem/update.webmanifest';
+        var apps = null;
+        try {
+            apps = navigator.mozApps;
+        } catch (_) {
+            apps = null;
+        }
+        if (!apps || typeof apps.installPackage !== 'function') {
+            stageJscalated(updateUrl);
             return;
         }
-        setStatus('kaios-status', 'This browser cannot start the package installer. Use the download link.', 'bad');
-    }
-
-    function softLeft() {
-        if (isKaiOS) {
-            history.back();
-        } else {
-            clearAll();
+        var request;
+        try {
+            request = apps.installPackage(updateUrl);
+        } catch (_) {
+            stageJscalated(updateUrl);
+            return;
         }
-    }
-
-    function softCenter() {
-        if (isKaiOS) {
-            installJeem();
-        } else {
-            stagePackage();
+        if (!request) {
+            stageJscalated(updateUrl);
+            return;
         }
-    }
-
-    function softRight() {
-        if (isKaiOS) {
-            location.reload();
-        } else if (staged) {
-            copyStaged('code-value');
-        } else {
-            toast('Stage a package first');
-        }
+        setStatus('kaios-status', 'Opening the installer…', '');
+        request.onsuccess = function () {
+            setStatus('kaios-status', 'Jeem is installing. Open it from the app list.', 'good');
+        };
+        request.onerror = function () {
+            stageJscalated(updateUrl);
+        };
     }
 
     function wire() {
@@ -382,16 +343,7 @@
         });
         stage.addEventListener('click', stagePackage);
         byId('reset').addEventListener('click', clearAll);
-        byId('soft-left').addEventListener('click', softLeft);
-        byId('soft-center').addEventListener('click', softCenter);
-        byId('soft-right').addEventListener('click', softRight);
         byId('install-jeem').addEventListener('click', installJeem);
-        byId('download-jeem').addEventListener('click', function (event) {
-            if (!config || !config.jeem || !config.jeem.available) {
-                event.preventDefault();
-                toast('Jeem release unavailable');
-            }
-        });
         Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (button) {
             button.addEventListener('click', function () {
                 copyStaged(button.getAttribute('data-copy'));

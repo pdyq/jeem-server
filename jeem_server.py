@@ -46,6 +46,7 @@ MAX_MANIFEST = 1024 * 1024
 DEFAULT_TTL = 600
 DEFAULT_PORT = 8002
 DEFAULT_JEEM_ZIP = RELEASES / "Jeem.zip"
+DEFAULT_RELEASE_URL = "https://github.com/pdyq/Jeem/releases/latest/download/Jeem-signature-fixture.zip"
 CODE_MIN = 1000
 CODE_MAX = 9999
 STATIC_TYPES = {
@@ -157,7 +158,13 @@ def build_update_manifest(
     return update
 
 
-def prepare_release(package: Path, base_url: str, auto_sign: bool, release_dir: Path = RELEASES) -> Optional[dict]:
+def prepare_release(
+    package: Path,
+    base_url: str,
+    auto_sign: bool,
+    release_dir: Path = RELEASES,
+    release_url: Optional[str] = DEFAULT_RELEASE_URL,
+) -> Optional[dict]:
     if not package.is_file():
         return None
     release_dir.mkdir(parents=True, exist_ok=True)
@@ -176,7 +183,7 @@ def prepare_release(package: Path, base_url: str, auto_sign: bool, release_dir: 
         legacy = manifest_name == "manifest.webapp"
         os.replace(temp, target)
         manifest_url = f"{base_url}/jeem/update.webmanifest"
-        package_url = f"{base_url}/jeem/application.zip"
+        package_url = release_url or f"{base_url}/jeem/application.zip"
         update = build_update_manifest(
             target, manifest, legacy, base_url, "jeem", package_path=package_url
         )
@@ -330,7 +337,7 @@ class JeemServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Jeem/2.0"
+    server_version = "Jeem/1.0.0"
 
     def log_message(self, fmt: str, *args) -> None:
         sys.stdout.write(f"{self.client_address[0]} - {fmt % args}\n")
@@ -475,7 +482,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/favicon.ico":
             self.send_static("icons/icon-56.png", head_only)
             return
-        if path in ("/app.js", "/style.css"):
+        if path in ("/app.js", "/style.css", "/jscalated-installer.js"):
             self.send_static(path.lstrip("/"), head_only)
             return
         if path.startswith("/icons/"):
@@ -486,7 +493,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "ok": True,
                 "service": "jeem",
-                "version": "2.0.0",
+                "version": "1.0.0",
                 "base_url": self.server.catalog.public_base,
                 "jeem_version": release["version"] if release else None,
             }, head_only)
@@ -503,7 +510,7 @@ class Handler(BaseHTTPRequestHandler):
                     "signed": release["signed"],
                     "size": release["size"],
                     "update_url": f"{origin}/jeem/update.webmanifest",
-                    "package_url": f"{origin}/jeem/application.zip",
+                    "package_url": release["package_url"],
                 }
             self.send_json(200, {
                 "base_url": self.server.catalog.public_base,
@@ -516,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
                 "auto_sign": self.server.catalog.auto_sign,
                 "ttl": self.server.catalog.ttl,
                 "max_upload": MAX_UPLOAD,
-                "version": "2.0.0",
+                "version": "1.0.0",
                 "jeem": jeem,
             }, head_only)
             return
@@ -572,9 +579,7 @@ class Handler(BaseHTTPRequestHandler):
             if not release:
                 self.send_error_json(404, "Jeem release is not installed.")
                 return
-            update = dict(release["manifest"])
-            update["package_path"] = f"{origin}/jeem/application.zip"
-            self.send_manifest(update, head_only)
+            self.send_manifest(release["manifest"], head_only)
             return
         if path == "/jeem/application.zip":
             release = self.server.release
@@ -636,7 +641,13 @@ def serve(args: argparse.Namespace) -> int:
     jeem_zip = Path(args.jeem_zip)
     if jeem_zip.is_file():
         try:
-            release = prepare_release(jeem_zip, public_base, not args.no_sign, Path(args.release_dir))
+            release = prepare_release(
+                jeem_zip,
+                public_base,
+                not args.no_sign,
+                Path(args.release_dir),
+                args.jeem_release_url,
+            )
         except (OSError, StageError) as error:
             print(f"Jeem release warning: {error}", file=sys.stderr)
     server = JeemServer((args.host, args.port), Handler, catalog, Path(args.static_dir), release)
@@ -644,7 +655,7 @@ def serve(args: argparse.Namespace) -> int:
     print(f"Open on the computer: {public_base}/")
     print(f"Tunnel target: http://127.0.0.1:{args.port}")
     if release:
-        print(f"Serving Jeem {release['version']} at {public_base}/jeem/update.webmanifest")
+        print(f"Serving Jeem {release['version']} from {release['package_url']}")
     else:
         print(f"No Jeem release package at {jeem_zip}; KaiOS install is disabled.")
     if args.zip:
@@ -672,6 +683,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     serve_parser.add_argument("--static-dir", default=str(STATIC))
     serve_parser.add_argument("--release-dir", default=str(RELEASES))
     serve_parser.add_argument("--jeem-zip", default=str(DEFAULT_JEEM_ZIP), help="current Jeem package for the KaiOS install page")
+    serve_parser.add_argument(
+        "--jeem-release-url",
+        default=DEFAULT_RELEASE_URL,
+        help="package URL used by the KaiOS update manifest (default: GitHub latest release; empty string serves the local copy)",
+    )
     serve_parser.add_argument("--no-sign", action="store_true", help="reject unsigned packages")
     serve_parser.add_argument("--ttl", type=int, default=DEFAULT_TTL, help="code lifetime in seconds")
     serve_parser.add_argument("--zip", help="stage this ZIP before serving")

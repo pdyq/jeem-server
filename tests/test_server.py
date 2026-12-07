@@ -143,6 +143,9 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
         with self.request("/app.js") as response:
             self.assertEqual(response.status, 200)
+        with self.request("/jscalated-installer.js") as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn(b"installPackage", response.read())
 
     def test_release_install_routes(self) -> None:
         release = jeem_server.prepare_release(
@@ -150,18 +153,37 @@ class ServerTests(unittest.TestCase):
             "http://192.168.1.5:8002",
             True,
             Path(self.temp.name) / "release",
+            "https://example.com/Jeem.zip",
         )
         self.assertIsNotNone(release)
         self.server.release = release
         with self.request("/api/config") as response:
             config = json.loads(response.read())
         self.assertTrue(config["jeem"]["available"])
+        self.assertEqual(config["jeem"]["package_url"], "https://example.com/Jeem.zip")
         with self.request("/jeem/update.webmanifest") as response:
             update = json.loads(response.read())
-        self.assertEqual(update["package_path"], self.base + "/jeem/application.zip")
+        self.assertEqual(update["package_path"], "https://example.com/Jeem.zip")
         with self.request("/jeem/application.zip") as response:
             package = response.read()
         self.assertTrue(package)
+
+    def test_release_defaults_to_github_latest(self) -> None:
+        self.assertIn(
+            "github.com/pdyq/Jeem/releases/latest/download/Jeem-signature-fixture.zip",
+            jeem_server.DEFAULT_RELEASE_URL,
+        )
+        release = jeem_server.prepare_release(
+            ROOT / "releases" / "Jeem.zip",
+            "http://192.168.1.5:8002",
+            True,
+            Path(self.temp.name) / "release",
+        )
+        self.assertIsNotNone(release)
+        self.assertEqual(release["package_url"], jeem_server.DEFAULT_RELEASE_URL)
+        self.assertEqual(
+            release["manifest"]["package_path"], jeem_server.DEFAULT_RELEASE_URL
+        )
 
 
 if __name__ == "__main__":

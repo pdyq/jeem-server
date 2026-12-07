@@ -1,22 +1,21 @@
-/* Jeem sideload relay — QVGA-informed, desktop-friendly. */
+/* Jeem sideload relay — flat, QVGA-informed, desktop-friendly. */
 :root {
-    --ink: #14201c;
-    --muted: #62706a;
-    --faint: #8b9691;
-    --line: #d9d4c6;
-    --line-strong: #b9b3a3;
-    --paper: #f7f3e8;
-    --surface: #fffdf7;
-    --surface-2: #efeadc;
-    --accent: #0d5c4f;
-    --accent-strong: #08453b;
-    --accent-soft: #dcece6;
-    --danger: #a3281d;
+    --ink: #1c1430;
+    --muted: #5e5473;
+    --faint: #8c84a0;
+    --line: #ddd4ee;
+    --line-strong: #b6a8d4;
+    --paper: #fbf9ff;
+    --surface: #ffffff;
+    --surface-2: #f2edfb;
+    --accent: #6219d6;
+    --accent-strong: #4a10a8;
+    --accent-soft: #ede4ff;
+    --danger: #b3261e;
     --warn: #8a4b00;
     --code: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
     --ui: "Open Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
-    --radius: 10px;
-    --shadow: 0 18px 45px rgba(35, 41, 33, 0.10);
+    --radius: 0px;
 }
 
 * {
@@ -28,18 +27,14 @@
 }
 
 html {
-    background: #e7e1d2;
+    background: #eae3f7;
 }
 
 body {
     min-height: 100vh;
     margin: 0;
     color: var(--ink);
-    background:
-        linear-gradient(90deg, rgba(13, 92, 79, 0.04) 1px, transparent 1px),
-        linear-gradient(rgba(13, 92, 79, 0.04) 1px, transparent 1px),
-        #e7e1d2;
-    background-size: 24px 24px;
+    background: var(--paper);
     font-family: var(--ui);
     line-height: 1.4;
     -webkit-font-smoothing: antialiased;
@@ -56,46 +51,46 @@ button {
 
 .app-shell {
     position: relative;
-    width: min(1060px, 100%);
+    width: 100%;
     min-height: 100vh;
     margin: 0 auto;
     display: flex;
     flex-direction: column;
     background: var(--paper);
-    border-left: 1px solid var(--line);
-    border-right: 1px solid var(--line);
-    box-shadow: var(--shadow);
 }
 
 .app-header {
     flex: 0 0 auto;
-    min-height: 76px;
+    min-height: 120px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 12px 24px;
-    color: #fff;
-    background:
-        radial-gradient(circle at 0% 0%, rgba(255, 255, 255, 0.15), transparent 20rem),
-        var(--accent);
-    border-bottom: 1px solid var(--accent-strong);
+    justify-content: flex-start;
+    gap: 24px;
+    padding: 20px clamp(24px, 4vw, 64px);
+    color: var(--ink);
+    background: #fff;
+    border-bottom: 1px solid var(--line);
 }
 
 .brand {
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 22px;
 }
 
 .brand-mark {
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    background: #fff;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+    width: 88px;
+    height: 88px;
+    border-radius: 0;
+    border: 0;
+    background: transparent;
+}
+
+.app-header h1 {
+    font-size: 44px;
+    line-height: 1;
+    letter-spacing: -0.02em;
 }
 
 .eyebrow {
@@ -108,7 +103,7 @@ button {
 }
 
 .app-header .eyebrow {
-    color: rgba(255, 255, 255, 0.72);
+    color: var(--muted);
 }
 
 h1,
@@ -137,11 +132,11 @@ h2 {
     align-items: center;
     gap: 7px;
     max-width: 46%;
-    padding: 6px 10px;
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.14);
-    color: rgba(255, 255, 255, 0.88);
+    padding: 5px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    border-radius: 0;
+    background: rgba(0, 0, 0, 0.12);
+    color: rgba(255, 255, 255, 0.92);
     font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
@@ -152,41 +147,75 @@ h2 {
     flex: 0 0 auto;
     width: 7px;
     height: 7px;
-    border-radius: 50%;
+    border-radius: 0;
     background: #f0bd62;
-    box-shadow: 0 0 0 3px rgba(240, 189, 98, 0.18);
 }
 
 .server-pill.is-online .dot {
-    background: #7ee2bd;
-    box-shadow: 0 0 0 3px rgba(126, 226, 189, 0.18);
+    background: #c8b4ff;
 }
 
 .server-pill.is-offline .dot {
     background: #ff9b90;
-    box-shadow: 0 0 0 3px rgba(255, 155, 144, 0.18);
 }
 
 .app-main {
     flex: 1 1 auto;
+    width: 100%;
     min-height: 0;
-    padding: 24px;
+    padding: clamp(20px, 3vw, 48px) clamp(20px, 4vw, 64px);
 }
 
 .desktop-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.08fr) minmax(330px, 0.92fr);
-    gap: 18px;
-    align-items: start;
+    grid-template-columns: minmax(0, 1.18fr) minmax(340px, 0.82fr);
+    gap: clamp(20px, 2.5vw, 36px);
+    align-items: stretch;
+    min-height: 0;
+}
+
+body.is-desktop {
+    height: 100vh;
+    overflow: hidden;
+}
+
+body.is-desktop .app-shell {
+    height: 100vh;
+}
+
+body.is-desktop .app-main {
+    display: flex;
+    flex-direction: column;
+    padding: clamp(16px, 2.5vh, 24px) clamp(24px, 4vw, 64px);
+}
+
+body.is-desktop .desktop-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+body.is-desktop .panel {
+    min-height: 0;
+    overflow: auto;
+}
+
+body.is-desktop .dropzone {
+    min-height: 0;
+}
+
+body.is-desktop .result-empty {
+    min-height: 0;
 }
 
 .panel {
     min-width: 0;
-    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    padding: clamp(20px, 2.5vw, 32px);
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: var(--radius);
-    box-shadow: 0 8px 24px rgba(20, 32, 28, 0.045);
+    border-top: 3px solid var(--accent);
+    border-radius: 0;
 }
 
 .panel-head {
@@ -199,9 +228,9 @@ h2 {
 .chip {
     flex: 0 0 auto;
     max-width: 46%;
-    padding: 4px 9px;
+    padding: 3px 7px;
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: 0;
     background: var(--surface-2);
     color: var(--muted);
     font-size: 11px;
@@ -212,7 +241,7 @@ h2 {
 }
 
 .chip.accent {
-    border-color: #b9d9ce;
+    border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--accent-strong);
 }
@@ -223,39 +252,40 @@ h2 {
 
 .dropzone {
     width: 100%;
-    min-height: 190px;
+    min-height: clamp(190px, 30vh, 360px);
     margin: 18px 0 14px;
     padding: 22px 16px;
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 5px;
-    border: 1.5px dashed #9aa99f;
-    border-radius: 8px;
-    background: #fbfaf4;
+    border: 2px dashed var(--line-strong);
+    border-radius: 0;
+    background: var(--surface);
     color: var(--ink);
     text-align: center;
     cursor: pointer;
-    transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
 }
 
 .dropzone:hover,
 .dropzone:focus-visible,
 .dropzone.is-drag {
+    border-style: solid;
     border-color: var(--accent);
     background: var(--accent-soft);
     outline: none;
 }
 
 .dropzone:active {
-    transform: scale(0.995);
+    background: var(--surface-2);
 }
 
 .dropzone.has-file {
     border-style: solid;
-    border-color: #b9d9ce;
-    background: #f4fbf7;
+    border-color: var(--accent);
+    background: var(--accent-soft);
 }
 
 .drop-plus {
@@ -264,9 +294,9 @@ h2 {
     margin-bottom: 4px;
     display: grid;
     place-items: center;
-    border: 1px solid #b9d9ce;
-    border-radius: 50%;
-    background: #fff;
+    border: 1px solid var(--accent);
+    border-radius: 0;
+    background: transparent;
     color: var(--accent);
     font-size: 28px;
     font-weight: 300;
@@ -297,7 +327,7 @@ h2 {
 .ghost {
     min-height: 42px;
     padding: 9px 17px;
-    border-radius: 7px;
+    border-radius: 0;
     border: 1px solid transparent;
     font-weight: 700;
     cursor: pointer;
@@ -307,7 +337,6 @@ h2 {
     background: var(--accent);
     border-color: var(--accent);
     color: #fff;
-    box-shadow: 0 4px 12px rgba(13, 92, 79, 0.18);
 }
 
 .primary:hover,
@@ -318,22 +347,21 @@ h2 {
 }
 
 .primary:disabled {
-    background: #c8d2cc;
-    border-color: #c8d2cc;
-    box-shadow: none;
+    background: #d8d0e7;
+    border-color: #d8d0e7;
     cursor: default;
 }
 
 .ghost {
     background: transparent;
-    border-color: var(--line);
+    border-color: var(--line-strong);
     color: var(--ink);
 }
 
 .ghost:hover,
 .ghost:focus-visible {
-    border-color: var(--line-strong);
-    background: var(--surface-2);
+    border-color: var(--accent);
+    background: var(--accent-soft);
     outline: none;
 }
 
@@ -358,7 +386,8 @@ h2 {
 }
 
 .result-empty {
-    min-height: 286px;
+    flex: 1 1 auto;
+    min-height: clamp(300px, 45vh, 520px);
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -368,7 +397,7 @@ h2 {
 
 .ghost-code {
     margin: 10px 0 12px;
-    color: #cfc9b9;
+    color: #d8cfea;
     font-family: var(--code);
     font-size: 58px;
     font-weight: 700;
@@ -418,8 +447,8 @@ h2 {
     flex-direction: column;
     gap: 2px;
     border: 1px solid var(--line);
-    border-radius: 7px;
-    background: #fbfaf4;
+    border-radius: 0;
+    background: var(--surface);
     text-align: left;
 }
 
@@ -488,16 +517,17 @@ h2 {
     min-height: 46px;
     display: flex;
     align-items: stretch;
-    gap: 4px;
-    padding: 0 14px;
-    background: #ebe5d7;
-    border-top: 1px solid var(--line);
+    gap: 0;
+    padding: 0 0;
+    background: var(--surface-2);
+    border-top: 1px solid var(--line-strong);
 }
 
 .softkey {
     flex: 1 1 0;
     min-width: 0;
     border: 0;
+    border-right: 1px solid var(--line);
     background: transparent;
     color: var(--ink);
     font-size: 13px;
@@ -508,8 +538,13 @@ h2 {
     cursor: pointer;
 }
 
+.softkey:last-child {
+    border-right: 0;
+}
+
 .softkey.left {
     text-align: left;
+    padding-left: 14px;
 }
 
 .softkey.center {
@@ -520,13 +555,14 @@ h2 {
 
 .softkey.right {
     text-align: right;
+    padding-right: 14px;
 }
 
 .softkey:hover,
 .softkey:focus-visible {
     color: var(--accent-strong);
     outline: none;
-    background: rgba(13, 92, 79, 0.06);
+    background: var(--accent-soft);
 }
 
 .softkey:disabled {
@@ -542,11 +578,10 @@ h2 {
     max-width: min(420px, calc(100vw - 32px));
     transform: translateX(-50%);
     padding: 9px 14px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: var(--surface);
-    color: var(--ink);
-    box-shadow: 0 8px 24px rgba(20, 32, 28, 0.18);
+    border: 1px solid var(--ink);
+    border-radius: 0;
+    background: var(--ink);
+    color: #fff;
     font-size: 13px;
     text-align: center;
     white-space: nowrap;
@@ -564,7 +599,8 @@ h2 {
     padding: 20px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-top: 3px solid var(--accent);
+    border-radius: 0;
 }
 
 .kaios-app {
@@ -578,9 +614,9 @@ h2 {
     flex: 0 0 auto;
     width: 56px;
     height: 56px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: #fff;
+    border-radius: 0;
+    border: 0;
+    background: transparent;
 }
 
 .kaios-copy {
@@ -603,8 +639,31 @@ h2 {
     gap: 8px;
 }
 
+.exploit-note {
+    margin-bottom: 8px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.exploit-command {
+    display: block;
+    margin: 0 0 7px;
+    padding: 7px;
+    border-left: 3px solid var(--accent);
+    background: var(--surface-2);
+    color: var(--ink);
+    font: 10px/1.35 var(--code);
+    word-break: normal;
+    overflow-wrap: anywhere;
+}
+
 .primary.wide {
     width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    text-decoration: none;
 }
 
 .text-link {
@@ -643,24 +702,26 @@ body.is-kaios .app-shell {
     max-width: 240px;
     min-height: 100vh;
     border: 0;
-    box-shadow: none;
 }
 
 body.is-kaios .app-header {
-    min-height: 36px;
-    padding: 5px 8px;
+    min-height: 40px;
+    padding: 6px 8px;
     gap: 6px;
+    justify-content: center;
+    background: #fff;
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
 }
 
 body.is-kaios .brand {
-    gap: 6px;
+    width: 100%;
+    justify-content: center;
+    gap: 0;
 }
 
 body.is-kaios .brand-mark {
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    box-shadow: none;
+    display: none;
 }
 
 body.is-kaios .eyebrow {
@@ -668,7 +729,9 @@ body.is-kaios .eyebrow {
 }
 
 body.is-kaios h1 {
+    width: 100%;
     font-size: 17px;
+    text-align: center;
 }
 
 body.is-kaios .server-pill {
@@ -683,50 +746,94 @@ body.is-kaios .dot {
 }
 
 body.is-kaios .app-main {
-    padding: 8px;
+    padding: 14px 12px 20px;
 }
 
 body.is-kaios .kaios-panel {
-    gap: 10px;
+    gap: 18px;
     padding: 0;
     border: 0;
     border-radius: 0;
     background: transparent;
 }
 
+body.is-kaios #kaios-install-view,
+body.is-kaios #kaios-exploit {
+    width: 100%;
+    text-align: center;
+}
+
+body.is-kaios #kaios-install-view[hidden],
+body.is-kaios #kaios-exploit[hidden] {
+    display: none;
+}
+
 body.is-kaios .kaios-app {
-    gap: 8px;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
 }
 
 body.is-kaios .kaios-icon {
-    width: 44px;
-    height: 44px;
-    border-radius: 6px;
+    width: 64px;
+    height: 64px;
+    border-radius: 0;
+}
+
+body.is-kaios .kaios-copy {
+    width: 100%;
 }
 
 body.is-kaios .kaios-copy h2 {
-    font-size: 17px;
+    margin: 0 0 4px;
+    font-size: 19px;
 }
 
 body.is-kaios .kaios-copy p:last-child {
-    font-size: 11px;
-    line-height: 1.35;
+    max-width: 190px;
+    margin: 0 auto;
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+body.is-kaios .kaios-actions {
+    gap: 10px;
+    margin-top: 2px;
 }
 
 body.is-kaios .primary,
 body.is-kaios .ghost {
-    min-height: 34px;
-    padding: 4px 8px;
-    font-size: 12px;
+    min-height: 38px;
+    padding: 6px 8px;
+    font-size: 13px;
 }
 
 body.is-kaios .text-link {
     font-size: 10px;
 }
 
+body.is-kaios .exploit-note {
+    margin-bottom: 10px;
+    font-size: 11px;
+    line-height: 1.45;
+    text-align: center;
+}
+
+body.is-kaios .exploit-command {
+    padding: 5px 3px;
+    margin-bottom: 8px;
+    font-size: 8px;
+    line-height: 1.4;
+    text-align: center;
+}
+
 body.is-kaios .status {
+    min-height: 0;
     margin-top: 0;
     font-size: 10px;
+    line-height: 1.4;
+    text-align: center;
 }
 
 body.is-kaios .kaios-meta {
@@ -737,8 +844,8 @@ body.is-kaios .kaios-meta {
 body.is-kaios .softbar {
     flex-basis: 28px;
     min-height: 28px;
-    padding: 0 6px;
-    background: #f4f4f4;
+    padding: 0;
+    background: #f5f2fb;
 }
 
 body.is-kaios .softkey {
@@ -750,27 +857,86 @@ body.is-kaios .toast {
     font-size: 11px;
 }
 
-@media (max-width: 760px) {
+@media (max-height: 700px) {
+    body.is-desktop .panel {
+        padding: 16px;
+    }
+
+    body.is-desktop .dropzone {
+        margin: 12px 0 10px;
+        padding: 16px;
+    }
+
+    .code {
+        font-size: 44px;
+        margin: 8px 0 0;
+    }
+
+    .code-caption {
+        margin: 4px 0 12px;
+    }
+
+    .steps {
+        margin: 12px 0 0;
+    }
+
+    .meta {
+        margin: 10px 0 0;
+        padding-top: 8px;
+    }
+
+    .copy-field,
+    .field {
+        padding: 7px 10px;
+    }
+}
+
+@media (max-width: 960px) {
+    body.is-desktop {
+        height: auto;
+        overflow: auto;
+    }
+
+    body.is-desktop .app-shell {
+        height: auto;
+        min-height: 100vh;
+    }
+
+    body.is-desktop .app-main {
+        display: block;
+        padding: 20px;
+    }
+
     .app-shell {
         border: 0;
-        box-shadow: none;
     }
 
     .app-main {
-        padding: 14px;
+        padding: 20px;
     }
 
     .desktop-grid {
         grid-template-columns: 1fr;
+        min-height: 0;
     }
 
     .app-header {
-        min-height: 64px;
-        padding: 10px 14px;
+        min-height: 76px;
+        padding: 14px 16px;
+        gap: 14px;
     }
 
-    h1 {
-        font-size: 21px;
+    .brand {
+        gap: 14px;
+    }
+
+    .brand-mark {
+        width: 56px;
+        height: 56px;
+    }
+
+    .app-header h1 {
+        font-size: 28px;
     }
 
     .code {
@@ -789,8 +955,12 @@ body.is-kaios .toast {
     }
 
     .brand-mark {
-        width: 32px;
-        height: 32px;
+        width: 40px;
+        height: 40px;
+    }
+
+    .app-header h1 {
+        font-size: 22px;
     }
 
     .server-pill {

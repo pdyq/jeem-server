@@ -3,45 +3,44 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0d5c4f">
-    <title>Jeem — KaiOS sideload relay</title>
-    <link rel="icon" href="/icons/icon-56.png" type="image/png">
-    <link rel="stylesheet" href="/style.css">
+    <meta name="theme-color" content="#6219d6">
+    <title>Jeem</title>
+    <link rel="icon" href="/icons/icon-56.png?v=20261207h" type="image/png">
+    <link rel="stylesheet" href="/style.css?v=20261207j">
 </head>
 <body class="booting">
     <div class="app-shell">
         <header class="app-header">
             <div class="brand">
-                <img class="brand-mark" src="/icons/icon-56.png" width="56" height="56" alt="">
+                <img class="brand-mark" src="/icons/icon-56.png?v=20261207h" width="56" height="56" alt="">
                 <div>
-                    <p class="eyebrow">KaiOS sideload</p>
                     <h1>Jeem</h1>
                 </div>
-            </div>
-            <div class="server-pill" id="server-pill">
-                <span class="dot" aria-hidden="true"></span>
-                <span id="server-state">Connecting</span>
             </div>
         </header>
 
         <main class="app-main">
             <section class="kaios-panel" id="kaios-panel" hidden>
-                <div class="kaios-app">
-                    <img class="kaios-icon" src="/icons/icon-112.png" width="56" height="56" alt="">
-                    <div class="kaios-copy">
-                        <p class="eyebrow">KaiOS detected</p>
-                        <h2>Install Jeem</h2>
-                        <p id="kaios-copy">Use the phone installer to add Jeem, then open its Remote tab to sideload a package.</p>
+                <div id="kaios-install-view">
+                    <div class="kaios-app">
+                        <img class="kaios-icon" src="/icons/icon-112.png?v=20261207h" width="56" height="56" alt="">
+                        <div class="kaios-copy">
+                            <h2>Install Jeem</h2>
+                            <p id="kaios-copy">Add the app to this phone.</p>
+                        </div>
                     </div>
+                    <div class="kaios-actions">
+                        <button class="primary wide" id="install-jeem" type="button">Install Jeem</button>
+                    </div>
+                    <p class="status" id="kaios-status" role="status"></p>
                 </div>
-                <div class="kaios-actions">
-                    <button class="primary wide" id="install-jeem" type="button">Install Jeem</button>
-                    <a class="text-link" id="download-jeem" href="/jeem/application.zip">Download ZIP instead</a>
-                </div>
-                <p class="status" id="kaios-status" role="status"></p>
-                <div class="kaios-meta">
-                    <span>Server <strong id="kaios-server">—</strong></span>
-                    <span id="kaios-version">—</span>
+                <div id="kaios-exploit" hidden>
+                    <h2>Finish installation</h2>
+                    <p class="exploit-note">Open the System page, then type these commands in its address bar, in order:</p>
+                    <code class="exploit-command">javascript:<wbr>document.createElement('script')</code>
+                    <code class="exploit-command">javascript:<wbr>document.write(name)</code>
+                    <a class="primary wide" id="open-system" href="http://system.localhost/proxy.html">Open System Page</a>
+                    <p class="status" id="exploit-status" role="status">Loader ready.</p>
                 </div>
             </section>
 
@@ -120,15 +119,9 @@
                 </section>
             </div>
         </main>
-
-        <footer class="softbar">
-            <button class="softkey left" id="soft-left" type="button">Clear</button>
-            <button class="softkey center" id="soft-center" type="button">Stage</button>
-            <button class="softkey right" id="soft-right" type="button">Copy code</button>
-        </footer>
     </div>
 
     <div class="toast" id="toast" role="status" hidden></div>
-    <script src="/app.js"></script>
+    <script src="/app.js?v=20261207g"></script>
 </body>
 </html>
