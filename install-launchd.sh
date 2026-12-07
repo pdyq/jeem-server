@@ -16,6 +16,16 @@ fi
 
 mkdir -p "$AGENTS" "$LOGS"
 
+# The public instance serves the page and the release only. Uploads stay a
+# local feature: set JEEM_STAGING=1 to install an agent that also stages.
+NO_STAGE=""
+MODE="page and release only"
+if [[ "${JEEM_STAGING:-0}" != "1" ]]; then
+    NO_STAGE="        <string>--no-stage</string>"
+else
+    MODE="page, release, and staging"
+fi
+
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -26,12 +36,14 @@ cat > "$PLIST" <<PLIST
     <key>ProgramArguments</key>
     <array>
         <string>$PYTHON</string>
+        <string>-u</string>
         <string>$HERE/jeem_server.py</string>
         <string>serve</string>
         <string>--host</string>
         <string>0.0.0.0</string>
         <string>--port</string>
         <string>8002</string>
+$NO_STAGE
     </array>
     <key>WorkingDirectory</key>
     <string>$HERE</string>
@@ -54,7 +66,7 @@ launchctl bootstrap "$DOMAIN" "$PLIST"
 launchctl enable "$DOMAIN/$LABEL"
 launchctl kickstart -k "$DOMAIN/$LABEL"
 
-printf 'Installed %s\n' "$LABEL"
+printf 'Installed %s (%s)\n' "$LABEL" "$MODE"
 printf 'Plist: %s\n' "$PLIST"
 printf 'Logs:  %s\n' "$LOGS/jeem-server.out.log"
 printf '       %s\n' "$LOGS/jeem-server.err.log"

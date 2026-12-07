@@ -500,6 +500,22 @@ body.is-desktop .result-empty {
     margin: 4px 0;
 }
 
+.code-block {
+    margin: 14px 0 0;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    overflow-x: auto;
+    font-family: var(--code);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--ink);
+}
+
+.code-block code {
+    font: inherit;
+}
+
 .meta {
     margin: 14px 0 0;
     padding-top: 12px;

@@ -49,12 +49,21 @@
         node.className = 'status' + (kind ? ' is-' + kind : '');
     }
 
+    function stagingDisabled() {
+        return !!(config && config.staging === false);
+    }
+
     function applyMode() {
         document.body.classList.remove('booting');
         document.body.classList.toggle('is-kaios', isKaiOS);
         document.body.classList.toggle('is-desktop', !isKaiOS);
-        byId('kaios-panel').hidden = !isKaiOS;
-        byId('desktop-panel').hidden = isKaiOS;
+        var kaios = byId('kaios-panel');
+        var desktop = byId('desktop-panel');
+        var selfhost = byId('selfhost-panel');
+        var disabled = stagingDisabled();
+        if (kaios) kaios.hidden = !isKaiOS;
+        if (desktop) desktop.hidden = isKaiOS || disabled || config === null;
+        if (selfhost) selfhost.hidden = isKaiOS || !disabled;
     }
 
     function loadConfig() {
@@ -69,6 +78,7 @@
         }).then(function (data) {
             if (timer) clearTimeout(timer);
             config = data;
+            applyMode();
             var lan = data.lan || {};
             var address = lan.url || data.base_url || location.origin;
             var port = lan.port || 8002;
@@ -84,6 +94,8 @@
             return data;
         }).catch(function (error) {
             if (timer) clearTimeout(timer);
+            if (!config) config = { staging: true };
+            applyMode();
             setStatus('status', 'Could not reach the Jeem server: ' + (error && error.message || error), 'bad');
             if (isKaiOS) setStatus('kaios-status', 'Could not reach the Jeem server.', 'bad');
         });
@@ -118,10 +130,12 @@
         }
         selected = file;
         staged = null;
-        byId('dropzone').classList.add('has-file');
+        var zone = byId('dropzone');
+        var stageButton = byId('stage');
+        if (zone) zone.classList.add('has-file');
         dropTitle(file);
         setStatus('status', '', '');
-        byId('stage').disabled = false;
+        if (stageButton) stageButton.disabled = false;
         hideResult();
     }
 
@@ -132,7 +146,8 @@
         if (input) input.value = '';
         emptyDrop();
         setStatus('status', '', '');
-        byId('stage').disabled = true;
+        var stageButton = byId('stage');
+        if (stageButton) stageButton.disabled = true;
         hideResult();
     }
 
@@ -178,11 +193,13 @@
     function stagePackage() {
         if (busy) return;
         if (!selected) {
-            byId('package').click();
+            var picker = byId('package');
+            if (picker) picker.click();
             return;
         }
         busy = true;
-        byId('stage').disabled = true;
+        var stageButton = byId('stage');
+        if (stageButton) stageButton.disabled = true;
         setStatus('status', 'Uploading and staging ' + selected.name + '…', '');
         fetch('/api/stage', {
             method: 'POST',
@@ -201,7 +218,8 @@
             toast('Staging failed');
         }).then(function () {
             busy = false;
-            byId('stage').disabled = !selected;
+            var button = byId('stage');
+            if (button) button.disabled = !selected;
         });
     }
 
@@ -313,37 +331,43 @@
         var input = byId('package');
         var zone = byId('dropzone');
         var stage = byId('stage');
+        var install = byId('install-jeem');
+        var reset = byId('reset');
 
-        zone.addEventListener('click', function () { input.click(); });
-        zone.addEventListener('keydown', function (event) {
-            if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                input.click();
-            }
-        });
-        input.addEventListener('change', function () {
-            setFile(input.files && input.files[0]);
-            input.value = '';
-        });
-        ['dragenter', 'dragover'].forEach(function (name) {
-            zone.addEventListener(name, function (event) {
-                event.preventDefault();
-                zone.classList.add('is-drag');
+        if (install) install.addEventListener('click', installJeem);
+        if (reset) reset.addEventListener('click', clearAll);
+
+        if (zone && input && stage) {
+            zone.addEventListener('click', function () { input.click(); });
+            zone.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    input.click();
+                }
             });
-        });
-        ['dragleave', 'drop'].forEach(function (name) {
-            zone.addEventListener(name, function (event) {
-                event.preventDefault();
-                zone.classList.remove('is-drag');
+            input.addEventListener('change', function () {
+                setFile(input.files && input.files[0]);
+                input.value = '';
             });
-        });
-        zone.addEventListener('drop', function (event) {
-            var files = event.dataTransfer && event.dataTransfer.files;
-            if (files && files.length) setFile(files[0]);
-        });
-        stage.addEventListener('click', stagePackage);
-        byId('reset').addEventListener('click', clearAll);
-        byId('install-jeem').addEventListener('click', installJeem);
+            ['dragenter', 'dragover'].forEach(function (name) {
+                zone.addEventListener(name, function (event) {
+                    event.preventDefault();
+                    zone.classList.add('is-drag');
+                });
+            });
+            ['dragleave', 'drop'].forEach(function (name) {
+                zone.addEventListener(name, function (event) {
+                    event.preventDefault();
+                    zone.classList.remove('is-drag');
+                });
+            });
+            zone.addEventListener('drop', function (event) {
+                var files = event.dataTransfer && event.dataTransfer.files;
+                if (files && files.length) setFile(files[0]);
+            });
+            stage.addEventListener('click', stagePackage);
+        }
+
         Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (button) {
             button.addEventListener('click', function () {
                 copyStaged(button.getAttribute('data-copy'));

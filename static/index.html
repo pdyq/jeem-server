@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#6219d6">
     <title>Jeem</title>
     <link rel="icon" href="/icons/icon-56.png?v=20261207h" type="image/png">
-    <link rel="stylesheet" href="/style.css?v=20261207j">
+    <link rel="stylesheet" href="/style.css?v=20261208a">
 </head>
 <body class="booting">
     <div class="app-shell">
@@ -44,7 +44,7 @@
                 </div>
             </section>
 
-            <div class="desktop-grid" id="desktop-panel">
+            <div class="desktop-grid" id="desktop-panel" hidden>
                 <section class="panel upload-panel">
                     <div class="panel-head">
                         <div>
@@ -118,10 +118,42 @@
                     </div>
                 </section>
             </div>
+
+            <div class="desktop-grid" id="selfhost-panel" hidden>
+                <section class="panel">
+                    <div class="panel-head">
+                        <div>
+                            <p class="eyebrow">Phone install</p>
+                            <h2>Open this page on the phone</h2>
+                        </div>
+                    </div>
+                    <p class="muted">Jeem stages packages on the phone itself, so a phone on the move needs no computer at all.</p>
+                    <ol class="steps">
+                        <li>Open <strong>jeem.pdyq.fyi</strong> in the KaiOS browser.</li>
+                        <li>Tap <strong>Install Jeem</strong>.</li>
+                        <li>Finish from the System page if the prompts appear.</li>
+                    </ol>
+                </section>
+
+                <section class="panel">
+                    <div class="panel-head">
+                        <div>
+                            <p class="eyebrow">Stage a ZIP</p>
+                            <h2>Uploads run on your machine</h2>
+                        </div>
+                    </div>
+                    <p class="muted">A package is served from the computer that staged it, so this site does not accept uploads. Run the relay yourself and the phone stays on your Wi-Fi.</p>
+                    <pre class="code-block"><code>git clone https://github.com/pdyq/Jeem
+cd Jeem/server
+./run.sh</code></pre>
+                    <p class="muted">Then open the address it prints, such as <strong>http://192.168.1.5:8002</strong>, and stage from there.</p>
+                    <a class="text-link" href="https://github.com/pdyq/Jeem">View the source</a>
+                </section>
+            </div>
         </main>
     </div>
 
     <div class="toast" id="toast" role="status" hidden></div>
-    <script src="/app.js?v=20261207g"></script>
+    <script src="/app.js?v=20261208a"></script>
 </body>
 </html>

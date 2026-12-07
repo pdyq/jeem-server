@@ -5,10 +5,13 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 import zipfile
@@ -66,6 +69,24 @@ class ServerTests(unittest.TestCase):
     def request(self, path: str, data: bytes | None = None, headers: dict | None = None):
         request = urllib.request.Request(self.base + path, data=data, headers=headers or {})
         return urllib.request.urlopen(request, timeout=5)
+
+    def serve_catalog(self, catalog) -> str:
+        server = jeem_server.JeemServer(
+            ("127.0.0.1", 0), jeem_server.Handler, catalog, ROOT / "static", None
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}"
+
+    def expect_status(self, base: str, path: str, status: int, data: bytes | None = None) -> None:
+        request = urllib.request.Request(base + path, data=data)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=5)
+        self.assertEqual(caught.exception.code, status)
+        caught.exception.close()
 
     def test_stage_signs_and_serves(self) -> None:
         result = self.catalog.stage(make_zip())
@@ -132,7 +153,73 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(config["lan"]["port"], 8765)
         self.assertEqual(config["public_url"], self.base)
         self.assertTrue(config["auto_sign"])
+        self.assertTrue(config["staging"])
         self.assertFalse(config["jeem"]["available"])
+
+    def test_no_stage_mode_blocks_uploads_and_packages(self) -> None:
+        root = Path(self.temp.name) / "nostage"
+        catalog = jeem_server.Catalog(root, "http://127.0.0.1:8765", True, 600, staging=False)
+        base = self.serve_catalog(catalog)
+
+        self.expect_status(base, "/api/stage", 403, data=b"not a zip")
+        self.expect_status(base, "/api/apps/1234", 404)
+        self.expect_status(base, "/apps/test-app-9690129e10/application.zip", 404)
+
+        with urllib.request.urlopen(base + "/api/config", timeout=5) as response:
+            config = json.loads(response.read())
+        self.assertFalse(config["staging"])
+        self.assertFalse(root.exists())
+        with urllib.request.urlopen(base + "/health", timeout=5) as response:
+            self.assertEqual(response.status, 200)
+
+    def test_stage_rejects_expansion_bomb(self) -> None:
+        with unittest.mock.patch.object(jeem_server, "MAX_UNCOMPRESSED", 1):
+            with self.assertRaises(jeem_server.StageError) as caught:
+                self.catalog.stage(make_zip())
+        self.assertIn("expands past", str(caught.exception))
+
+    def test_stage_rejects_member_count(self) -> None:
+        with unittest.mock.patch.object(jeem_server, "MAX_MEMBERS", 1):
+            with self.assertRaises(jeem_server.StageError) as caught:
+                self.catalog.stage(make_zip())
+        self.assertIn("more than 1 entries", str(caught.exception))
+
+    def test_stage_rejects_unsafe_member_names(self) -> None:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(
+                "manifest.webmanifest", json.dumps({"name": "Bad", "version": "1.0.0"})
+            )
+            archive.writestr("../escape.js", "x")
+        with self.assertRaises(jeem_server.StageError) as caught:
+            self.catalog.stage(buffer.getvalue())
+        self.assertIn("Unsafe ZIP member path", str(caught.exception))
+
+    def test_startup_sweep_removes_stale_state(self) -> None:
+        root = Path(self.temp.name) / "sweep"
+        stale = root / "old-app-0000000000"
+        stale.mkdir(parents=True)
+        (stale / "application.zip").write_bytes(b"x")
+        abandoned = root / ".upload-deadbeef"
+        abandoned.mkdir()
+        fresh = root / "live-app-1111111111"
+        fresh.mkdir()
+        old = time.time() - 7200
+        os.utime(stale, (old, old))
+
+        jeem_server.Catalog(root, "http://127.0.0.1:8765", True, 600)
+
+        self.assertFalse(stale.exists())
+        self.assertFalse(abandoned.exists())
+        self.assertTrue(fresh.exists())
+
+    def test_restart_drops_orphaned_packages(self) -> None:
+        result = self.catalog.stage(make_zip())
+        restarted = jeem_server.Catalog(
+            Path(self.temp.name), "http://127.0.0.1:8765", True, 600
+        )
+        self.assertIsNone(restarted.package_path(result["namespace"], "application.zip"))
+        self.assertIsNone(restarted.lookup(result["code"]))
 
     def test_desktop_page(self) -> None:
         with self.request("/") as response:
