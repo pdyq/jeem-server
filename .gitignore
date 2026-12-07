@@ -4,3 +4,6 @@ releases/update.webmanifest
 __pycache__/
 *.pyc
 .DS_Store
+
+# Local Cloudflare Tunnel configuration (contains machine-specific paths)
+cloudflared.yml
