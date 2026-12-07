@@ -14,7 +14,9 @@
 
     function detectKaiOS() {
         var ua = navigator.userAgent || '';
-        return /KaiOS|KAIOS/i.test(ua);
+        if (/KaiOS|KAIOS/i.test(ua)) return true;
+        var small = Math.min(window.screen.width || 999, window.screen.height || 999) <= 320;
+        return small && /Mobile/i.test(ua) && /Firefox/i.test(ua);
     }
 
     function text(id, value) {

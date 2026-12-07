@@ -19,7 +19,10 @@ Wi-Fi network.
 - **KaiOS browser:** the page detects KaiOS and shows an **Install Jeem**
   action. It uses the Firefox OS/KaiOS package-install escalation
   (`navigator.mozApps.installPackage`) when available, with a ZIP download
-  fallback.
+  fallback. Some KaiOS builds also require the site origin in
+  `apps.serviceCenter.allowedOrigins` before the browser permits package
+  installation; add `https://jeem.pdyq.fyi` there if the install call is
+  blocked.
 
 Codes expire after ten minutes by default. Uploads are capped at 100 MiB and
 rate-limited to 20 per minute per client address.
