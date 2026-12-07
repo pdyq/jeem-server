@@ -1,0 +1,6 @@
+staging/
+releases/application.zip
+releases/update.webmanifest
+__pycache__/
+*.pyc
+.DS_Store
