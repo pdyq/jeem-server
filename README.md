@@ -2,7 +2,7 @@
 
 <img src="static/icons/icon-112.png" width="96" height="96" alt="Jeem logo">
 
-The public web side of [Jeem](https://github.com/pdyq/Jeem), version **1.0.1**:
+The public web side of [Jeem](https://github.com/pdyq/Jeem), version **1.0.2**:
 a small signature-fixture staging server, a desktop upload page, and a KaiOS
 install page. The hosted site is **[jeem.pdyq.fyi](https://jeem.pdyq.fyi)**.
 

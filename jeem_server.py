@@ -425,6 +425,9 @@ class Catalog:
 class JeemServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    # socketserver defaults to a backlog of 5, which resets connections as soon
+    # as a burst arrives. A tunnel or a popular post produces exactly that.
+    request_queue_size = 256
 
     def __init__(self, address, handler, catalog: Catalog, static: Path, release: Optional[dict] = None) -> None:
         super().__init__(address, handler)
@@ -434,7 +437,7 @@ class JeemServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Jeem/1.0.1"
+    server_version = "Jeem/1.0.2"
     sys_version = ""
     timeout = 30
 
@@ -604,7 +607,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "ok": True,
                 "service": "jeem",
-                "version": "1.0.1",
+                "version": "1.0.2",
                 "base_url": self.server.catalog.public_base,
                 "jeem_version": release["version"] if release else None,
             }, head_only)
@@ -636,7 +639,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ttl": self.server.catalog.ttl,
                 "max_upload": MAX_UPLOAD,
                 "max_uncompressed": MAX_UNCOMPRESSED,
-                "version": "1.0.1",
+                "version": "1.0.2",
                 "jeem": jeem,
             }, head_only)
             return
