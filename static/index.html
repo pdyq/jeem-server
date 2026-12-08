@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#6219d6">
     <title>Jeem</title>
     <link rel="icon" href="/icons/icon-56.png?v=20261207h" type="image/png">
-    <link rel="stylesheet" href="/style.css?v=20261208a">
+    <link rel="stylesheet" href="/style.css?v=20261209a">
 </head>
 <body class="booting">
     <div class="app-shell">
@@ -57,9 +57,15 @@
                     <button class="dropzone" id="dropzone" type="button">
                         <span class="drop-plus" aria-hidden="true">+</span>
                         <span class="drop-title" id="drop-title">Drop a ZIP here</span>
-                        <span class="drop-sub" id="drop-sub">or click to browse · max 100 MiB</span>
+                        <span class="drop-sub" id="drop-sub">or click to browse · max 32 MiB</span>
                     </button>
                     <input id="package" type="file" accept=".zip,application/zip" hidden>
+
+                    <div class="token-field" id="token-field" hidden>
+                        <label for="stage-token">Access token</label>
+                        <input id="stage-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the staging token">
+                        <p class="muted">This server only accepts uploads from people holding its token.</p>
+                    </div>
 
                     <div class="action-row">
                         <button class="primary" id="stage" type="button" disabled>Stage package</button>
@@ -73,7 +79,7 @@
                         <p class="eyebrow">Phone install</p>
                         <div class="ghost-code">----</div>
                         <h2>Stage a ZIP to get a code</h2>
-                        <p class="muted">The phone stays on your Wi-Fi. Jeem gives it a temporary local address and a four-digit code.</p>
+                        <p class="muted">The phone fetches the staged package from this server. Jeem gives it a temporary address and a four-digit code.</p>
                     </div>
 
                     <div class="result-ready" id="result-ready" hidden>
@@ -154,6 +160,6 @@ cd Jeem/server
     </div>
 
     <div class="toast" id="toast" role="status" hidden></div>
-    <script src="/app.js?v=20261208a"></script>
+    <script src="/app.js?v=20261209a"></script>
 </body>
 </html>

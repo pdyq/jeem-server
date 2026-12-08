@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 from pathlib import Path
 import sys
 import zipfile
@@ -138,14 +139,14 @@ def signer_fields(rsa: bytes) -> tuple[int, int, str, bytes]:
     return value[1], value[2], algorithm, signature
 
 
-def load_zip(path: Path) -> tuple[list[tuple[zipfile.ZipInfo, bytes]], bytes]:
-    with zipfile.ZipFile(path) as archive:
+def load_zip(source) -> tuple[list[tuple[zipfile.ZipInfo, bytes]], bytes]:
+    with zipfile.ZipFile(source) as archive:
         infos = archive.infolist()
         names = [info.filename for info in infos]
         if len(names) != len(set(names)):
-            raise ValueError(f"ZIP has duplicate member names: {path}")
+            raise ValueError("ZIP has duplicate member names")
         if archive.testzip() is not None:
-            raise ValueError(f"ZIP fails CRC integrity test: {path}")
+            raise ValueError("ZIP fails CRC integrity test")
         return [(info, archive.read(info)) for info in infos], archive.comment
 
 
@@ -194,12 +195,9 @@ def patch_cms_digest(rsa: bytes, old_sf: bytes, new_sf: bytes) -> tuple[bytes, s
     return changed, algorithm
 
 
-def generate(unsigned: Path, reference: Path | None, output: Path) -> tuple[str, str]:
-    if unsigned.resolve() == output.resolve() or (reference and reference.resolve() == output.resolve()):
-        raise ValueError("Output must not overwrite an input")
-    if output.exists():
-        raise FileExistsError(f"Output already exists: {output}")
-    payload, comment = load_zip(unsigned)
+def seal(data: bytes, reference: Path | None = None) -> tuple[bytes, str, str]:
+    """Apply the fixture to an in-memory unsigned package and return the result."""
+    payload, comment = load_zip(io.BytesIO(data))
     names = {info.filename for info, _ in payload}
     if any(name.upper().startswith(("META-INF/", "META-VEN/")) for name in names):
         raise ValueError("Input contains signing metadata; supply an unsigned application")
@@ -210,17 +208,33 @@ def generate(unsigned: Path, reference: Path | None, output: Path) -> tuple[str,
     new_sf = ("Signature-Version: 1.0\r\n"
               f"SHA1-Digest-Manifest: {b64sha1(manifest_mf)}\r\n\r\n").encode("ascii")
     new_rsa, algorithm = patch_cms_digest(rsa, sf, new_sf)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as archive:
-        for info, data in payload:
-            archive.writestr(info, data)
-        for name, data in zip(SIGNATURE_MEMBERS, (new_rsa, new_sf, manifest_mf)):
-            archive.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for info, member in payload:
+            archive.writestr(info, member)
+        for name, blob in zip(SIGNATURE_MEMBERS, (new_rsa, new_sf, manifest_mf)):
+            archive.writestr(name, blob, compress_type=zipfile.ZIP_DEFLATED)
         archive.comment = comment
-    contents, _ = load_zip(output)
-    by_name = {info.filename: data for info, data in contents}
-    if len(contents) != len(payload) + 3 or any(by_name[info.filename] != data for info, data in payload):
+    signed = buffer.getvalue()
+    contents, _ = load_zip(io.BytesIO(signed))
+    by_name = {info.filename: member for info, member in contents}
+    if len(contents) != len(payload) + 3 or any(by_name[info.filename] != member for info, member in payload):
         raise AssertionError("Output did not preserve application payload")
+    return signed, algorithm, source
+
+
+def generate_bytes(data: bytes, reference: Path | None = None) -> bytes:
+    return seal(data, reference)[0]
+
+
+def generate(unsigned: Path, reference: Path | None, output: Path) -> tuple[str, str]:
+    if unsigned.resolve() == output.resolve() or (reference and reference.resolve() == output.resolve()):
+        raise ValueError("Output must not overwrite an input")
+    if output.exists():
+        raise FileExistsError(f"Output already exists: {output}")
+    signed, algorithm, source = seal(unsigned.read_bytes(), reference)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(signed)
     return algorithm, source
 
 

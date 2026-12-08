@@ -2,21 +2,24 @@
 
 <img src="static/icons/icon-112.png" width="96" height="96" alt="Jeem logo">
 
-The public web side of [Jeem](https://github.com/pdyq/Jeem), version **1.0.2**:
+The public web side of [Jeem](https://github.com/pdyq/Jeem), version **1.1.0**:
 a small signature-fixture staging server, a desktop upload page, and a KaiOS
 install page. The hosted site is **[jeem.pdyq.fyi](https://jeem.pdyq.fyi)**.
 
 <img src="docs/screenshots/relay.png" width="720" alt="Jeem staging page after running the relay locally, with a staged package and four-digit code">
 
 The server runs on port **8002**. The hosted instance sits behind a Cloudflare
-Tunnel at `jeem.pdyq.fyi` and runs with `--no-stage`: it serves the page and
-the official Jeem release, and rejects uploads. Staging belongs to an instance
-you run yourself, because the phone downloads the package from whichever machine
-staged it — so the two must share a Wi-Fi network.
+Tunnel at `jeem.pdyq.fyi` and accepts uploads only from someone holding its
+**staging token**; staged packages live in memory and disappear with the code
+after ten minutes. Anyone without the token can run the relay locally instead.
+
+Because the hosted instance advertises `https://jeem.pdyq.fyi` as its base URL,
+a phone can fetch a staged package over the internet — no shared Wi-Fi needed.
+A local run advertises its LAN address instead.
 
 ## Use the hosted site
 
-<img src="docs/screenshots/hosted.png" width="720" alt="Hosted page showing phone install steps and self-hosting instructions instead of the uploader">
+<img src="docs/screenshots/hosted.png" width="720" alt="Hosted upload page with the access-token field that unlocks staging">
 
 ### On a KaiOS phone
 
@@ -38,7 +41,15 @@ JScalated vulnerability, and the firmware must accept the test signature.
 
 ### On a computer
 
-The hosted site does not accept uploads. Run the relay on your own machine:
+With the staging token, open the site, paste the token, and stage a ZIP — the
+phone can then install it from anywhere:
+
+1. Paste the token into **Access token** and drop an application ZIP.
+2. Select **Stage package** and note the four-digit **code** and **address**.
+3. On the phone, open Jeem → **Remote**, enter `jeem.pdyq.fyi` and the code,
+   then press **Install**.
+
+Without a token, run the relay on your own machine:
 
 ```sh
 git clone https://github.com/pdyq/Jeem
@@ -46,23 +57,18 @@ cd Jeem/server
 ./run.sh
 ```
 
-1. Open the address it prints, such as `http://192.168.1.5:8002`, and drop an
-   application ZIP on the upload panel.
-2. Select **Stage package** and note the four-digit **code** and **address**.
-3. On the phone, open Jeem → **Remote**, enter the address and code, then press
-   **Install**.
-
-The phone and computer must be on the same Wi-Fi network. Codes expire after ten
-minutes by default.
+The address it prints, such as `http://192.168.1.5:8002`, works the same way,
+but the phone must be on that Wi-Fi network. Codes expire after ten minutes and
+staged packages are never written to disk.
 
 ## What it does
 
-- **Desktop (self-hosted instance only):** upload an application ZIP. The
+- **Desktop:** paste the staging token and upload an application ZIP. The
   server validates the manifest, applies the same signature test fixture as
-  Jeem, stores the package, and returns a four-digit code.
-- **Phone on the same network:** enter the displayed address (`http://<lan-ip>:8002`)
-  and code in Jeem's **Remote** tab. AppsManager downloads the package directly
-  from this server.
+  Jeem, holds the package in memory, and returns a four-digit code.
+- **Phone:** enter the displayed address (`https://jeem.pdyq.fyi` when hosted,
+  or `http://<lan-ip>:8002` locally) and the code in Jeem's **Remote** tab.
+  AppsManager downloads the package directly from this server.
 - **KaiOS browser:** the page detects KaiOS and shows **Install Jeem**. It
   tries `navigator.mozApps.installPackage` first. If the browser hides that
   API, it stages the JScalated System-page loader, then installs through the
@@ -73,16 +79,20 @@ minutes by default.
   requires a KaiOS 3.x build affected by the JScalated vulnerability and still
   depends on the phone accepting the test signature.
 
-Codes expire after ten minutes by default. Uploads are capped at 100 MiB and
-rate-limited to 20 per minute per client address. A package must also stay under
-64 MiB uncompressed and 2000 ZIP entries, checked from the central directory
-before anything is decompressed. Stale staged packages are swept from disk at
-startup, so a restart cannot leave a public package URL behind.
+Codes expire after ten minutes by default. Uploads are capped at 32 MiB,
+rate-limited to 20 per minute per client address, and refused outright without
+the staging token. A package must also stay under 64 MiB uncompressed and 2000
+ZIP entries, checked from the central directory before anything is decompressed.
 
-`--no-stage` turns the staging side off entirely: uploads are refused, staged
-package routes 404, and the desktop page shows self-hosting instructions instead
-of the uploader. The installed LaunchAgent uses it; export `JEEM_STAGING=1`
-before `./install-launchd.sh` to install an agent that accepts uploads.
+Staged packages never touch the disk: they live in a capped in-memory buffer
+(64 MiB total, four concurrent uploads) and are dropped when the code expires or
+the server restarts. There is no staging directory to leak and no orphaned
+package URL to expire.
+
+`--no-stage` turns staging off entirely: uploads are refused, staged package
+routes 404, and the desktop page shows self-hosting instructions instead of the
+uploader. `./install-launchd.sh` installs token-gated staging by default; set
+`JEEM_NO_STAGE=1` for a static agent.
 
 ## Run locally
 
@@ -104,15 +114,19 @@ Useful options:
 ./run.sh --ttl 600
 ./run.sh --no-sign
 ./run.sh --no-stage
+./run.sh --stage-token "$(openssl rand -base64 24)"
 ./run.sh --jeem-release-url ""
 ```
 
 `--base-url` sets the phone-facing address used in update manifests. Leave it
 unset to let the server guess the LAN address. `--no-sign` rejects unsigned
 packages instead of applying the fixture. `--no-stage` serves the page and the
-release without accepting uploads. `--jeem-release-url` overrides the package
-URL baked into the KaiOS update manifest; an empty value serves the relay's local
-`releases/application.zip` instead of GitHub.
+release without accepting uploads. `--stage-token` (or `--stage-token-file`,
+or `JEEM_STAGE_TOKEN`) requires that secret for uploads; without it, staging is
+open to anyone who can reach the port, which is only reasonable on a LAN.
+`--jeem-release-url` overrides the package URL baked into the KaiOS update
+manifest; an empty value serves the relay's local `releases/application.zip`
+instead of GitHub.
 
 ## Run on login (macOS)
 
@@ -125,10 +139,16 @@ cd server
 ./install-cloudflared.sh
 ```
 
-`install-launchd.sh` installs the relay with `--no-stage` and `python3 -u`, so
-the public instance never accepts uploads and its access log is written
-unbuffered. Set `JEEM_STAGING=1` in the environment before running it if you
-want an agent that also stages packages on this machine.
+`install-launchd.sh` installs the relay with `python3 -u`, token-gated staging,
+and an advertised base URL of `https://jeem.pdyq.fyi`. It generates the token
+once at `~/.config/jeem/stage-token` (mode 600) if the file is missing, and
+never writes the secret into the plist.
+
+```sh
+cat ~/.config/jeem/stage-token          # the token to paste into the page
+JEEM_NO_STAGE=1 ./install-launchd.sh    # static agent, no uploads
+JEEM_BASE_URL=http://192.168.1.5:8002 ./install-launchd.sh
+```
 
 The agent labels are `fyi.pdyq.jeem-server` and `fyi.pdyq.jeem-tunnel`. Logs go
 to `~/Library/Logs/jeem-server.*.log` and `jeem-tunnel.*.log`. Remove them with:
@@ -220,8 +240,8 @@ the only public ingress.
 | --- | --- |
 | `GET /` | Install page, or the upload page on a staging instance |
 | `GET /health` | Liveness check |
-| `GET /api/config` | LAN/public addresses, limits, `staging` flag, release info |
-| `POST /api/stage` | Raw ZIP body; returns code and phone URLs — **403 with `--no-stage`** |
+| `GET /api/config` | Addresses, limits, `staging`/`requires_token` flags, release info |
+| `POST /api/stage` | Raw ZIP body; returns code and phone URLs — **401 without the token**, **403 with `--no-stage`** |
 | `GET /api/apps/<code>` | Resolve an unexpired code — **404 with `--no-stage`** |
 | `GET /apps/<namespace>/update.webmanifest` | Staged update manifest — **404 with `--no-stage`** |
 | `GET /apps/<namespace>/application.zip` | Staged package — **404 with `--no-stage`** |
@@ -230,19 +250,20 @@ the only public ingress.
 
 ## Security notes
 
-The hosted instance is a static page plus the official release; it accepts no
-uploads and holds no user packages. A staging instance you run yourself is a
-LAN tool: it validates ZIP structure before decompressing, caps declared
-expansion, rate-limits by client address, sweeps stale packages at startup, and
-serves a staged package only while its code is live. It is still a convenience
-service, not a trust boundary. The signature fixture copies a public CMS
-container and is **not** authentic signing; acceptance depends on the target
-firmware.
+Staging is gated: uploads need the token, compared in constant time, and the
+token is never logged. Packages stay in memory, capped at 64 MiB total with four
+concurrent uploads, so there is no file to leave behind and a restart drops
+everything. The server checks the ZIP central directory before decompressing
+anything, rejects more than 32 MiB of upload, 64 MiB of declared expansion, 2000
+entries, and unsafe member paths, and serves a package only while its code is
+live. Behind the tunnel, the rate limiter keys on `CF-Connecting-IP` when the
+peer is loopback, so limits apply per real client rather than per tunnel.
 
-If you put a staging instance behind a public tunnel, note that the rate limiter
-keys on the peer address, which is the tunnel's loopback address for every
-request — all traffic then shares one bucket. Terminate or throttle at the edge
-instead.
+It is still a convenience service, not a trust boundary. Anyone holding the token
+can stage anything, staged packages are readable by anyone who knows the code or
+namespace, and the signature fixture copies a public CMS container — it is **not**
+authentic signing, and acceptance depends on the target firmware. Give the token
+only to people you would let publish through your hostname.
 
 ## Credits and license
 

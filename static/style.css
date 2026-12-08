@@ -500,6 +500,40 @@ body.is-desktop .result-empty {
     margin: 4px 0;
 }
 
+.token-field {
+    margin: 14px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+.token-field label {
+    display: block;
+    color: var(--faint);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.token-field input {
+    width: 100%;
+    margin: 6px 0 0;
+    padding: 9px 11px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--code);
+    font-size: 13px;
+}
+
+.token-field input:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.token-field .muted {
+    margin: 6px 0 0;
+}
+
 .code-block {
     margin: 14px 0 0;
     padding: 12px 14px;

@@ -53,6 +53,35 @@
         return !!(config && config.staging === false);
     }
 
+    function tokenValue() {
+        var input = byId('stage-token');
+        return input ? String(input.value || '').trim() : '';
+    }
+
+    function storedToken() {
+        try {
+            return window.localStorage.getItem('jeem-stage-token') || '';
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function rememberToken(value) {
+        try {
+            window.localStorage.setItem('jeem-stage-token', value);
+        } catch (_) {
+            /* Storage is optional. */
+        }
+    }
+
+    function showTokenField() {
+        var field = byId('token-field');
+        var input = byId('stage-token');
+        if (!field || !input) return;
+        field.hidden = false;
+        if (!input.value) input.value = storedToken();
+    }
+
     function applyMode() {
         document.body.classList.remove('booting');
         document.body.classList.toggle('is-kaios', isKaiOS);
@@ -79,6 +108,7 @@
             if (timer) clearTimeout(timer);
             config = data;
             applyMode();
+            if (data.staging && data.requires_token) showTokenField();
             var lan = data.lan || {};
             var address = lan.url || data.base_url || location.origin;
             var port = lan.port || 8002;
@@ -109,7 +139,7 @@
 
     function emptyDrop() {
         text('drop-title', 'Drop a ZIP here');
-        text('drop-sub', 'or click to browse · max 100 MiB');
+        text('drop-sub', 'or click to browse · max 32 MiB');
         text('file-size', 'No file');
         var zone = byId('dropzone');
         if (zone) zone.classList.remove('has-file');
@@ -197,13 +227,21 @@
             if (picker) picker.click();
             return;
         }
+        var token = tokenValue();
+        if (config && config.requires_token && !token) {
+            showTokenField();
+            setStatus('status', 'Enter the access token for this server.', 'bad');
+            return;
+        }
         busy = true;
         var stageButton = byId('stage');
         if (stageButton) stageButton.disabled = true;
         setStatus('status', 'Uploading and staging ' + selected.name + '…', '');
+        var headers = { 'Content-Type': 'application/zip' };
+        if (token) headers.Authorization = 'Bearer ' + token;
         fetch('/api/stage', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/zip' },
+            headers: headers,
             body: selected
         }).then(function (response) {
             return response.json().catch(function () { return {}; }).then(function (data) {
@@ -211,6 +249,7 @@
                 return data;
             });
         }).then(function (data) {
+            if (token) rememberToken(token);
             renderResult(data);
             toast('Package staged');
         }).catch(function (error) {

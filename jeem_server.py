@@ -10,16 +10,16 @@ from __future__ import annotations
 
 import argparse
 import collections
-import contextlib
 import hashlib
+import hmac
+import io
+import ipaddress
 import json
 import os
 import re
 import secrets
-import shutil
 import socket
 import sys
-import tempfile
 import threading
 import time
 import zipfile
@@ -42,7 +42,9 @@ SIGNATURE_NAMES = {
     "meta-inf/zigbert.sf",
     "meta-inf/zigbert.rsa",
 }
-MAX_UPLOAD = 100 * 1024 * 1024
+MAX_UPLOAD = 32 * 1024 * 1024
+MAX_STAGED = 64 * 1024 * 1024
+MAX_CONCURRENT_UPLOADS = 4
 MAX_MANIFEST = 1024 * 1024
 MAX_UNCOMPRESSED = 64 * 1024 * 1024
 MAX_MEMBERS = 2000
@@ -68,6 +70,10 @@ class StageError(ValueError):
     """A user-facing staging failure."""
 
 
+class AuthError(Exception):
+    """A staging request that lacks a valid token."""
+
+
 def slugify(name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", str(name or "app").lower()).strip("-")
     return (slug[:28] or "app")
@@ -85,13 +91,13 @@ def namespace_for(manifest: dict) -> str:
     return f"{slugify(manifest.get('name'))}-{digest}"
 
 
-def preflight(package: Path) -> None:
+def preflight(data: bytes) -> None:
     """Reject a ZIP by its central directory before anything decompresses it.
 
     The declared file_size values are what archive.read() will allocate, so
     trusting them keeps a small upload from expanding into main memory.
     """
-    with zipfile.ZipFile(package) as archive:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
         infos = archive.infolist()
         if len(infos) > MAX_MEMBERS:
             raise StageError(f"The ZIP has more than {MAX_MEMBERS} entries.")
@@ -111,13 +117,11 @@ def preflight(package: Path) -> None:
                 )
 
 
-def read_manifest(package: Path) -> tuple[dict, str]:
-    if not package.is_file():
-        raise StageError("The uploaded package was not written to disk.")
-    if not zipfile.is_zipfile(package):
+def read_manifest(data: bytes) -> tuple[dict, str]:
+    if not zipfile.is_zipfile(io.BytesIO(data)):
         raise StageError("The uploaded file is not a valid ZIP.")
-    preflight(package)
-    with zipfile.ZipFile(package) as archive:
+    preflight(data)
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)):
             raise StageError("The ZIP contains duplicate member names.")
@@ -139,10 +143,10 @@ def read_manifest(package: Path) -> tuple[dict, str]:
     return manifest, manifest_name
 
 
-def has_signature(package: Path) -> bool:
-    if not zipfile.is_zipfile(package):
+def has_signature(data: bytes) -> bool:
+    if not zipfile.is_zipfile(io.BytesIO(data)):
         return False
-    with zipfile.ZipFile(package) as archive:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
         names = {name.lower() for name in archive.namelist()}
     return SIGNATURE_NAMES.issubset(names)
 
@@ -163,7 +167,7 @@ def package_features(manifest: dict, legacy: bool) -> Optional[dict]:
 
 
 def build_update_manifest(
-    package: Path,
+    size: int,
     manifest: dict,
     legacy: bool,
     base_url: str,
@@ -174,7 +178,6 @@ def build_update_manifest(
     version = manifest.get("version")
     if not version and isinstance(features, dict):
         version = features.get("version")
-    size = package.stat().st_size
     update = {
         "name": manifest["name"],
         "version": str(version or "1.0.0"),
@@ -204,21 +207,23 @@ def prepare_release(
     target = release_dir / "application.zip"
     temp = release_dir / (".application-" + secrets.token_hex(4) + ".zip")
     try:
-        if has_signature(package):
-            shutil.copyfile(package, temp)
+        source = package.read_bytes()
+        if has_signature(source):
+            signed = source
             was_signed = True
         else:
             if not auto_sign:
                 return None
-            sign.generate(package, None, temp)
+            signed = sign.generate_bytes(source)
             was_signed = False
-        manifest, manifest_name = read_manifest(temp)
+        manifest, manifest_name = read_manifest(signed)
         legacy = manifest_name == "manifest.webapp"
+        temp.write_bytes(signed)
         os.replace(temp, target)
         manifest_url = f"{base_url}/jeem/update.webmanifest"
         package_url = release_url or f"{base_url}/jeem/application.zip"
         update = build_update_manifest(
-            target, manifest, legacy, base_url, "jeem", package_path=package_url
+            len(signed), manifest, legacy, base_url, "jeem", package_path=package_url
         )
         (release_dir / "update.webmanifest").write_text(
             json.dumps(update, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -227,7 +232,7 @@ def prepare_release(
             "name": manifest["name"],
             "version": update["version"],
             "signed": was_signed,
-            "size": target.stat().st_size,
+            "size": len(signed),
             "directory": release_dir,
             "manifest": update,
             "update_url": manifest_url,
@@ -250,130 +255,96 @@ def guess_lan_ip() -> str:
 
 
 class Catalog:
+    """Staged packages live in memory only; TTL expiry or a restart drops them."""
+
     def __init__(
         self,
-        root: Path,
         public_base: str,
         auto_sign: bool,
         ttl: int,
         staging: bool = True,
+        token: Optional[str] = None,
+        max_staged: int = MAX_STAGED,
     ) -> None:
-        self.root = root
         self.public_base = public_base.rstrip("/")
         self.auto_sign = auto_sign
         self.ttl = max(60, ttl)
         self.staging = staging
+        self.token = token or None
+        self.max_staged = max(0, max_staged)
         self.codes: dict[str, dict] = {}
+        self.by_namespace: dict[str, str] = {}
+        self.total = 0
         self.lock = threading.Lock()
+        self.upload_slots = threading.BoundedSemaphore(MAX_CONCURRENT_UPLOADS)
         self.rate: dict[str, collections.deque] = collections.defaultdict(collections.deque)
-        if self.staging:
-            self.root.mkdir(parents=True, exist_ok=True)
-        self.sweep()
 
-    def sweep(self) -> None:
-        """Drop crash debris and packages that outlived their TTL.
+    @property
+    def requires_token(self) -> bool:
+        return bool(self.token)
 
-        Codes live in memory only, so a restart cannot purge by code. Age is the
-        only durable signal, and an orphaned namespace would otherwise stay
-        downloadable at its public package URL forever.
-        """
-        if not self.root.exists():
-            return
-        cutoff = time.time() - self.ttl
-        for entry in list(self.root.iterdir()):
-            try:
-                if entry.name.startswith((".upload-", ".sign-")):
-                    shutil.rmtree(entry, ignore_errors=True)
-                    continue
-                if entry.stat().st_mtime < cutoff:
-                    if entry.is_dir():
-                        shutil.rmtree(entry, ignore_errors=True)
-                    else:
-                        entry.unlink()
-            except OSError:
-                continue
-
-    @contextlib.contextmanager
-    def upload_slot(self):
-        """A temp file inside the state dir holding one incoming upload."""
-        self.root.mkdir(parents=True, exist_ok=True)
-        temp = Path(tempfile.mkdtemp(prefix=".upload-", dir=self.root))
-        try:
-            yield temp / "upload.zip"
-        finally:
-            shutil.rmtree(temp, ignore_errors=True)
-
-    def allow(self, address: str) -> bool:
+    def allow(self, address: str, bucket: str = "stage", limit: int = 20) -> bool:
         now = time.time()
+        key = f"{bucket}|{address}"
         with self.lock:
-            bucket = self.rate[address]
-            while bucket and now - bucket[0] > 60:
-                bucket.popleft()
-            if len(bucket) >= 20:
+            stamps = self.rate[key]
+            while stamps and now - stamps[0] > 60:
+                stamps.popleft()
+            if len(stamps) >= limit:
                 return False
-            bucket.append(now)
+            stamps.append(now)
             return True
+
+    def drop_locked(self, code: str) -> None:
+        entry = self.codes.pop(code, None)
+        if not entry:
+            return
+        self.by_namespace.pop(entry["namespace"], None)
+        self.total = max(0, self.total - len(entry["package"]))
 
     def purge_locked(self) -> None:
         now = time.time()
         for code, entry in list(self.codes.items()):
             if now - entry["created"] > self.ttl:
-                self.codes.pop(code, None)
-                shutil.rmtree(self.root / entry["namespace"], ignore_errors=True)
+                self.drop_locked(code)
 
-    def stage(self, data: bytes, filename: str = "application.zip") -> dict:
+    def evict_locked(self) -> None:
+        while self.total > self.max_staged and self.codes:
+            oldest = min(self.codes.values(), key=lambda item: item["created"])
+            self.drop_locked(oldest["code"])
+
+    def stage(self, data: bytes) -> dict:
         if not data:
             raise StageError("The upload was empty.")
         if len(data) > MAX_UPLOAD:
-            raise StageError("The upload exceeds the 100 MiB limit.")
-        with self.upload_slot() as slot:
-            slot.write_bytes(data)
-            return self.stage_file(slot)
-
-    def stage_file(self, source: Path) -> dict:
-        if not source.is_file():
-            raise StageError("The uploaded package was not written to disk.")
-        size = source.stat().st_size
-        if size <= 0:
-            raise StageError("The upload was empty.")
-        if size > MAX_UPLOAD:
-            raise StageError("The upload exceeds the 100 MiB limit.")
-        if not zipfile.is_zipfile(source):
-            raise StageError("The uploaded file is not a valid ZIP.")
-        preflight(source)
-        workdir: Optional[Path] = None
+            raise StageError(f"The upload exceeds the {MAX_UPLOAD // (1024 * 1024)} MiB limit.")
+        if not self.upload_slots.acquire(blocking=False):
+            raise StageError("Another upload is in progress; try again.")
         try:
-            if has_signature(source):
-                signed_package = source
+            if not zipfile.is_zipfile(io.BytesIO(data)):
+                raise StageError("The uploaded file is not a valid ZIP.")
+            preflight(data)
+            if has_signature(data):
+                package = data
                 was_signed = True
             else:
                 if not self.auto_sign:
                     raise StageError("The ZIP is unsigned and --no-sign is enabled.")
-                workdir = Path(tempfile.mkdtemp(prefix=".sign-", dir=self.root))
-                signed_package = workdir / "application-signed.zip"
-                sign.generate(source, None, signed_package)
+                package = sign.generate_bytes(data)
                 was_signed = False
-            manifest, manifest_name = read_manifest(signed_package)
+            if len(package) > MAX_UPLOAD:
+                raise StageError("The signed package is too large to hold in memory.")
+            manifest, manifest_name = read_manifest(package)
             legacy = manifest_name == "manifest.webapp"
             namespace = namespace_for(manifest)
-            target = self.root / namespace
-            target.mkdir(parents=True, exist_ok=True)
-            temp_package = target / (".package-" + secrets.token_hex(4) + ".zip")
-            shutil.copyfile(signed_package, temp_package)
-            os.replace(temp_package, target / "application.zip")
-            update = build_update_manifest(target / "application.zip", manifest, legacy, self.public_base, namespace)
-            temp_update = target / (".update-" + secrets.token_hex(4) + ".json")
-            temp_update.write_text(
-                json.dumps(update, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            update = build_update_manifest(
+                len(package), manifest, legacy, self.public_base, namespace
             )
-            os.replace(temp_update, target / "update.webmanifest")
             with self.lock:
                 self.purge_locked()
-                existing = next(
-                    (code for code, entry in self.codes.items() if entry["namespace"] == namespace),
-                    None,
-                )
-                code = existing or self.new_code_locked()
+                code = self.by_namespace.get(namespace) or self.new_code_locked()
+                self.drop_locked(code)
+                self.total += len(package)
                 entry = {
                     "code": code,
                     "namespace": namespace,
@@ -381,16 +352,21 @@ class Catalog:
                     "version": update["version"],
                     "created": time.time(),
                     "signed": was_signed,
-                    "size": (target / "application.zip").stat().st_size,
+                    "size": len(package),
+                    "update": update,
+                    "package": package,
                     "update_url": f"{self.public_base}/apps/{namespace}/update.webmanifest",
                     "package_url": f"{self.public_base}/apps/{namespace}/application.zip",
                     "name": manifest["name"],
                 }
                 self.codes[code] = entry
-            return dict(entry)
+                self.by_namespace[namespace] = code
+                self.evict_locked()
+                if code not in self.codes:
+                    raise StageError("The staging buffer is full; try again later.")
+                return self.public_entry(entry)
         finally:
-            if workdir is not None:
-                shutil.rmtree(workdir, ignore_errors=True)
+            self.upload_slots.release()
 
     def new_code_locked(self) -> str:
         for _ in range(200):
@@ -399,27 +375,35 @@ class Catalog:
                 return code
         raise StageError("No staging code is available; try again.")
 
-    def lookup(self, code: str) -> Optional[dict]:
-        with self.lock:
-            self.purge_locked()
-            entry = self.codes.get(code)
-            return dict(entry) if entry else None
+    @staticmethod
+    def public_entry(entry: dict) -> dict:
+        return {key: value for key, value in entry.items() if key not in ("package", "update")}
 
-    def package_path(self, namespace: str, filename: str) -> Optional[Path]:
+    def _live_locked(self, namespace: str) -> Optional[dict]:
         if not self.staging:
             return None
         namespace = re.sub(r"[^a-z0-9-]", "", namespace.lower())
         if not namespace:
             return None
+        self.purge_locked()
+        code = self.by_namespace.get(namespace)
+        return self.codes.get(code) if code else None
+
+    def lookup(self, code: str) -> Optional[dict]:
         with self.lock:
             self.purge_locked()
-            live = any(entry["namespace"] == namespace for entry in self.codes.values())
-        if not live:
-            return None
-        target = self.root / namespace / filename
-        if not target.is_file():
-            return None
-        return target
+            entry = self.codes.get(code)
+            return self.public_entry(entry) if entry else None
+
+    def update_manifest(self, namespace: str) -> Optional[dict]:
+        with self.lock:
+            entry = self._live_locked(namespace)
+            return dict(entry["update"]) if entry else None
+
+    def package_data(self, namespace: str) -> Optional[bytes]:
+        with self.lock:
+            entry = self._live_locked(namespace)
+            return entry["package"] if entry else None
 
 
 class JeemServer(ThreadingHTTPServer):
@@ -437,12 +421,43 @@ class JeemServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Jeem/1.0.2"
+    server_version = "Jeem/1.1.0"
     sys_version = ""
     timeout = 30
 
     def log_message(self, fmt: str, *args) -> None:
         sys.stdout.write(f"{self.client_address[0]} - {fmt % args}\n")
+
+    def client_ip(self) -> str:
+        """The requester's address, trusting the tunnel's header only on loopback."""
+        peer = self.client_address[0]
+        if peer in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            forwarded = (self.headers.get("CF-Connecting-IP") or "").split(",")[0].strip()
+            if forwarded:
+                try:
+                    return str(ipaddress.ip_address(forwarded))
+                except ValueError:
+                    pass
+        return peer
+
+    def authorized(self) -> bool:
+        catalog = self.server.catalog
+        if not catalog.requires_token:
+            return True
+        header = self.headers.get("Authorization") or ""
+        value = header[7:].strip() if header.lower().startswith("bearer ") else ""
+        if not value:
+            value = (self.headers.get("X-Jeem-Token") or "").strip()
+        return hmac.compare_digest(value, catalog.token or "")
+
+    def read_body(self, length: int):
+        remaining = length
+        while remaining > 0:
+            chunk = self.rfile.read(min(64 * 1024, remaining))
+            if not chunk:
+                return
+            remaining -= len(chunk)
+            yield chunk
 
     def request_origin(self) -> str:
         proto = (self.headers.get("X-Forwarded-Proto") or "http").split(",")[0].strip()
@@ -533,7 +548,7 @@ class Handler(BaseHTTPRequestHandler):
         if not catalog.staging:
             self.send_error_json(403, "Uploads are disabled on this server.")
             return
-        if not catalog.allow(self.client_address[0]):
+        if not catalog.allow(self.client_ip()):
             self.send_error_json(429, "Too many uploads; wait a minute.")
             return
         if self.headers.get("Transfer-Encoding"):
@@ -549,22 +564,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(400, "Empty upload.")
             return
         if length > MAX_UPLOAD:
-            self.send_error_json(413, "Upload exceeds 100 MiB.")
+            self.send_error_json(
+                413, f"Upload exceeds {MAX_UPLOAD // (1024 * 1024)} MiB."
+            )
             return
         try:
-            with catalog.upload_slot() as upload:
-                written = 0
-                with upload.open("wb") as handle:
-                    while written < length:
-                        chunk = self.rfile.read(min(64 * 1024, length - written))
-                        if not chunk:
-                            break
-                        written += len(chunk)
-                        handle.write(chunk)
-                if written != length:
-                    self.send_error_json(400, "Upload was truncated.")
-                    return
-                result = catalog.stage_file(upload)
+            if not self.authorized():
+                raise AuthError("This server requires a staging token.")
+            data = b"".join(self.read_body(length))
+            if len(data) != length:
+                self.send_error_json(400, "Upload was truncated.")
+                return
+            result = catalog.stage(data)
             lan_ip, lan_port = self.lan_parts()
             result.update({
                 "base_url": self.server.catalog.public_base,
@@ -575,6 +586,8 @@ class Handler(BaseHTTPRequestHandler):
                 "expires_at": int(result.get("created", time.time()) + self.server.catalog.ttl),
             })
             self.send_json(201, result)
+        except AuthError as error:
+            self.send_error_json(401, str(error))
         except StageError as error:
             self.send_error_json(400, str(error))
         except (ValueError, zipfile.BadZipFile, FileExistsError, FileNotFoundError) as error:
@@ -607,7 +620,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "ok": True,
                 "service": "jeem",
-                "version": "1.0.2",
+                "version": "1.1.0",
                 "base_url": self.server.catalog.public_base,
                 "jeem_version": release["version"] if release else None,
             }, head_only)
@@ -636,10 +649,12 @@ class Handler(BaseHTTPRequestHandler):
                 "public_url": origin,
                 "auto_sign": self.server.catalog.auto_sign,
                 "staging": self.server.catalog.staging,
+                "requires_token": self.server.catalog.requires_token,
                 "ttl": self.server.catalog.ttl,
                 "max_upload": MAX_UPLOAD,
+                "max_staged": self.server.catalog.max_staged,
                 "max_uncompressed": MAX_UNCOMPRESSED,
-                "version": "1.0.2",
+                "version": "1.1.0",
                 "jeem": jeem,
             }, head_only)
             return
@@ -650,6 +665,9 @@ class Handler(BaseHTTPRequestHandler):
         if match:
             if not self.server.catalog.staging:
                 self.send_error_json(404, "Not found")
+                return
+            if not self.server.catalog.allow(self.client_ip(), "lookup", 60):
+                self.send_error_json(429, "Too many lookups; wait a minute.")
                 return
             entry = self.server.catalog.lookup(match.group(1))
             if not entry:
@@ -678,23 +696,33 @@ class Handler(BaseHTTPRequestHandler):
             if not self.server.catalog.staging:
                 self.send_error_json(404, "Not found")
                 return
-            package = self.server.catalog.package_path(match.group(1), match.group(2))
-            if not package:
+            namespace = match.group(1)
+            if match.group(2) == "application.zip":
+                data = self.server.catalog.package_data(namespace)
+                if data is None:
+                    self.send_error_json(404, "Staged package not found.")
+                    return
+                self.send_bytes(200, "application/zip", data, head_only)
+                return
+            update = self.server.catalog.update_manifest(namespace)
+            if update is None:
                 self.send_error_json(404, "Staged package not found.")
                 return
-            if match.group(2) == "application.zip":
-                self.send_file(package, "application/zip", head_only)
-                return
-            if match.group(2) == "update.webmanifest":
-                try:
-                    update = json.loads(package.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    self.send_error_json(500, "Could not read the update manifest.")
-                    return
-                update["package_path"] = f"{origin}/apps/{match.group(1)}/application.zip"
+            update["package_path"] = f"{origin}/apps/{namespace}/application.zip"
+            mime = (
+                "application/x-web-app-manifest+json; charset=utf-8"
+                if match.group(2) == "manifest.webmanifest"
+                else None
+            )
+            if mime:
+                self.send_bytes(
+                    200,
+                    mime,
+                    (json.dumps(update, ensure_ascii=False) + "\n").encode("utf-8"),
+                    head_only,
+                )
+            else:
                 self.send_manifest(update, head_only)
-                return
-            self.send_file(package, "application/x-web-app-manifest+json; charset=utf-8", head_only)
             return
         if path == "/jeem/update.webmanifest":
             release = self.server.release
@@ -756,10 +784,25 @@ def make_public_base(host: str, port: int, requested: Optional[str]) -> str:
     return f"http://{host}:{port}"
 
 
+def load_token(args: argparse.Namespace) -> Optional[str]:
+    token = (args.stage_token or os.environ.get("JEEM_STAGE_TOKEN") or "").strip()
+    if not token and args.stage_token_file:
+        try:
+            token = Path(args.stage_token_file).read_text(encoding="utf-8").strip()
+        except OSError as error:
+            raise StageError(f"Could not read the staging token: {error}") from error
+    return token or None
+
+
 def serve(args: argparse.Namespace) -> int:
     public_base = make_public_base(args.host, args.port, args.base_url)
+    token = load_token(args)
     catalog = Catalog(
-        Path(args.state_dir), public_base, not args.no_sign, args.ttl, staging=not args.no_stage
+        public_base,
+        not args.no_sign,
+        args.ttl,
+        staging=not args.no_stage,
+        token=token,
     )
     release = None
     jeem_zip = Path(args.jeem_zip)
@@ -784,11 +827,15 @@ def serve(args: argparse.Namespace) -> int:
         print(f"No Jeem release package at {jeem_zip}; KaiOS install is disabled.")
     if not catalog.staging:
         print("Staging disabled: serving the page and the Jeem release only.")
+    elif catalog.requires_token:
+        print("Staging is on and requires a token; staged packages live in memory only.")
+    else:
+        print("Staging is on without a token; staged packages live in memory only.")
     if args.zip:
         if not catalog.staging:
             print("Ignoring --zip because staging is disabled.", file=sys.stderr)
         else:
-            entry = catalog.stage_file(Path(args.zip))
+            entry = catalog.stage(Path(args.zip).read_bytes())
             print(f"Staged {entry['name']} v{entry['version']}: code {entry['code']}")
     print("Press Ctrl+C to stop.")
     try:
@@ -807,7 +854,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     serve_parser.add_argument("--host", default="0.0.0.0")
     serve_parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     serve_parser.add_argument("--base-url", help="phone base URL, e.g. http://192.168.1.5:8002")
-    serve_parser.add_argument("--state-dir", default=str(ROOT / "staging"))
     serve_parser.add_argument("--static-dir", default=str(STATIC))
     serve_parser.add_argument("--release-dir", default=str(RELEASES))
     serve_parser.add_argument("--jeem-zip", default=str(DEFAULT_JEEM_ZIP), help="current Jeem package for the KaiOS install page")
@@ -821,6 +867,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         "--no-stage",
         action="store_true",
         help="serve the page and the Jeem release only; reject uploads and staged packages",
+    )
+    serve_parser.add_argument(
+        "--stage-token",
+        help="require this token for uploads (or set JEEM_STAGE_TOKEN)",
+    )
+    serve_parser.add_argument(
+        "--stage-token-file",
+        help="read the upload token from this file instead of the command line",
     )
     serve_parser.add_argument("--ttl", type=int, default=DEFAULT_TTL, help="code lifetime in seconds")
     serve_parser.add_argument("--zip", help="stage this ZIP before serving")

@@ -16,14 +16,28 @@ fi
 
 mkdir -p "$AGENTS" "$LOGS"
 
-# The public instance serves the page and the release only. Uploads stay a
-# local feature: set JEEM_STAGING=1 to install an agent that also stages.
-NO_STAGE=""
+# Staging is token-gated by default: the token is generated once and kept
+# outside the repository. JEEM_NO_STAGE=1 installs a static agent instead.
+TOKEN_DIR="$HOME/.config/jeem"
+TOKEN_FILE="$TOKEN_DIR/stage-token"
+BASE_URL="${JEEM_BASE_URL:-https://jeem.pdyq.fyi}"
+
+STAGE_ARGS=""
 MODE="page and release only"
-if [[ "${JEEM_STAGING:-0}" != "1" ]]; then
-    NO_STAGE="        <string>--no-stage</string>"
+if [[ "${JEEM_NO_STAGE:-0}" == "1" ]]; then
+    STAGE_ARGS="        <string>--no-stage</string>"
 else
-    MODE="page, release, and staging"
+    mkdir -p "$TOKEN_DIR"
+    chmod 700 "$TOKEN_DIR"
+    if [[ ! -s "$TOKEN_FILE" ]]; then
+        "$PYTHON" -c 'import secrets; print(secrets.token_urlsafe(24))' > "$TOKEN_FILE"
+    fi
+    chmod 600 "$TOKEN_FILE"
+    STAGE_ARGS="        <string>--stage-token-file</string>
+        <string>$TOKEN_FILE</string>
+        <string>--base-url</string>
+        <string>$BASE_URL</string>"
+    MODE="page, release, and token-gated staging"
 fi
 
 cat > "$PLIST" <<PLIST
@@ -43,7 +57,7 @@ cat > "$PLIST" <<PLIST
         <string>0.0.0.0</string>
         <string>--port</string>
         <string>8002</string>
-$NO_STAGE
+$STAGE_ARGS
     </array>
     <key>WorkingDirectory</key>
     <string>$HERE</string>
@@ -68,5 +82,9 @@ launchctl kickstart -k "$DOMAIN/$LABEL"
 
 printf 'Installed %s (%s)\n' "$LABEL" "$MODE"
 printf 'Plist: %s\n' "$PLIST"
+if [[ "${JEEM_NO_STAGE:-0}" != "1" ]]; then
+    printf 'Token: %s\n' "$TOKEN_FILE"
+    printf '       show it with: cat %s\n' "$TOKEN_FILE"
+fi
 printf 'Logs:  %s\n' "$LOGS/jeem-server.out.log"
 printf '       %s\n' "$LOGS/jeem-server.err.log"
