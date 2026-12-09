@@ -6,6 +6,7 @@
     var selected = null;
     var staged = null;
     var busy = false;
+    var pollTimer = null;
     var isKaiOS = detectKaiOS();
 
     function byId(id) {
@@ -182,10 +183,42 @@
     }
 
     function hideResult() {
+        stopPolling();
         var empty = byId('result-empty');
         var ready = byId('result-ready');
         if (empty) empty.hidden = false;
         if (ready) ready.hidden = true;
+    }
+
+    function stopPolling() {
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = null;
+    }
+
+    function markDelivered() {
+        stopPolling();
+        staged = null;
+        text('result-badge', 'Used');
+        text('result-title', 'Code used');
+        text('code', '----');
+        text('code-value', '—');
+        text('phone-address', '—');
+        text('phone-ip', '—');
+        text('phone-port', '—');
+        text('result-meta', 'The package was delivered, so the code is spent. Stage another ZIP for a new code.');
+        setStatus('status', 'Code delivered and closed.', 'good');
+    }
+
+    function startPolling(code) {
+        stopPolling();
+        if (!code) return;
+        pollTimer = setInterval(function () {
+            fetch('/api/apps/' + code, { cache: 'no-store' })
+                .then(function (response) {
+                    if (response.status === 404) markDelivered();
+                })
+                .catch(function () { /* Keep polling while the server is reachable. */ });
+        }, 4000);
     }
 
     function parseAddress(data) {
@@ -218,6 +251,7 @@
         byId('result-empty').hidden = true;
         byId('result-ready').hidden = false;
         setStatus('status', 'Staged. Enter the code on the phone.', 'good');
+        startPolling(data.code);
     }
 
     function stagePackage() {

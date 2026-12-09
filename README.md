@@ -49,8 +49,9 @@ Open the site and stage a ZIP — the phone can then install it from anywhere:
    press **Install**.
 
 The code works for one delivery. As soon as the phone downloads the package the
-code stops resolving, and the package URL closes after a short retry window.
-Codes also expire after three minutes if nobody uses them.
+code stops resolving, the desktop page switches to **Code used**, and the
+package URL closes after a short retry window. Codes also expire after three
+minutes if nobody uses them.
 
 To keep packages on your own network instead, run the relay locally:
 
