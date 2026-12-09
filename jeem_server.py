@@ -449,7 +449,7 @@ class JeemServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Jeem/1.2.0"
+    server_version = "Jeem/1.2.1"
     sys_version = ""
     timeout = 30
 
@@ -650,7 +650,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "ok": True,
                 "service": "jeem",
-                "version": "1.2.0",
+                "version": "1.2.1",
                 "base_url": self.server.catalog.public_base,
                 "jeem_version": release["version"] if release else None,
             }, head_only)
@@ -684,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
                 "max_upload": MAX_UPLOAD,
                 "max_staged": self.server.catalog.max_staged,
                 "max_uncompressed": MAX_UNCOMPRESSED,
-                "version": "1.2.0",
+                "version": "1.2.1",
                 "jeem": jeem,
             }, head_only)
             return
