@@ -173,7 +173,7 @@ release:
 https://github.com/pdyq/Jeem/releases/latest/download/Jeem-signature-fixture.zip
 ```
 
-The `pdyq/Jeem` `v1.0.0` release also publishes the unsigned `Jeem.zip` for
+The `pdyq/Jeem` `v1.0.1b` release also publishes the unsigned `Jeem.zip` for
 people who sign packages themselves. The relay reads `releases/Jeem.zip` at
 startup for the version, display name, and package size used by the update
 manifest and `/api/config`. Keep that file in sync with the signed GitHub asset:
