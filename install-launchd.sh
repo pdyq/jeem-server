@@ -16,17 +16,19 @@ fi
 
 mkdir -p "$AGENTS" "$LOGS"
 
-# Staging is token-gated by default: the token is generated once and kept
-# outside the repository. JEEM_NO_STAGE=1 installs a static agent instead.
+# Staging is open by default. Codes last three minutes and burn once the
+# package has been delivered. JEEM_REQUIRE_TOKEN=1 gates uploads behind
+# ~/.config/jeem/stage-token; JEEM_NO_STAGE=1 installs a static agent.
 TOKEN_DIR="$HOME/.config/jeem"
 TOKEN_FILE="$TOKEN_DIR/stage-token"
 BASE_URL="${JEEM_BASE_URL:-https://jeem.pdyq.fyi}"
+TTL="${JEEM_TTL:-180}"
 
 STAGE_ARGS=""
 MODE="page and release only"
 if [[ "${JEEM_NO_STAGE:-0}" == "1" ]]; then
     STAGE_ARGS="        <string>--no-stage</string>"
-else
+elif [[ "${JEEM_REQUIRE_TOKEN:-0}" == "1" ]]; then
     mkdir -p "$TOKEN_DIR"
     chmod 700 "$TOKEN_DIR"
     if [[ ! -s "$TOKEN_FILE" ]]; then
@@ -35,9 +37,17 @@ else
     chmod 600 "$TOKEN_FILE"
     STAGE_ARGS="        <string>--stage-token-file</string>
         <string>$TOKEN_FILE</string>
+        <string>--ttl</string>
+        <string>$TTL</string>
         <string>--base-url</string>
         <string>$BASE_URL</string>"
     MODE="page, release, and token-gated staging"
+else
+    STAGE_ARGS="        <string>--ttl</string>
+        <string>$TTL</string>
+        <string>--base-url</string>
+        <string>$BASE_URL</string>"
+    MODE="page, release, and open staging"
 fi
 
 cat > "$PLIST" <<PLIST
@@ -82,7 +92,7 @@ launchctl kickstart -k "$DOMAIN/$LABEL"
 
 printf 'Installed %s (%s)\n' "$LABEL" "$MODE"
 printf 'Plist: %s\n' "$PLIST"
-if [[ "${JEEM_NO_STAGE:-0}" != "1" ]]; then
+if [[ "${JEEM_REQUIRE_TOKEN:-0}" == "1" ]]; then
     printf 'Token: %s\n' "$TOKEN_FILE"
     printf '       show it with: cat %s\n' "$TOKEN_FILE"
 fi

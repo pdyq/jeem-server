@@ -49,12 +49,14 @@ MAX_MANIFEST = 1024 * 1024
 MAX_UNCOMPRESSED = 64 * 1024 * 1024
 MAX_MEMBERS = 2000
 MAX_MEMBER_NAME = 512
-DEFAULT_TTL = 600
+DEFAULT_TTL = 180
+DELIVERY_GRACE = 60
 DEFAULT_PORT = 8002
 DEFAULT_JEEM_ZIP = RELEASES / "Jeem.zip"
 DEFAULT_RELEASE_URL = "https://github.com/pdyq/Jeem/releases/latest/download/Jeem-signature-fixture.zip"
 CODE_MIN = 1000
 CODE_MAX = 9999
+LOG_LOCK = threading.Lock()
 STATIC_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".html": "text/html; charset=utf-8",
@@ -305,7 +307,10 @@ class Catalog:
     def purge_locked(self) -> None:
         now = time.time()
         for code, entry in list(self.codes.items()):
-            if now - entry["created"] > self.ttl:
+            delivered = entry.get("delivered") or 0
+            if delivered and now - delivered > DELIVERY_GRACE:
+                self.drop_locked(code)
+            elif now - entry["created"] > self.ttl:
                 self.drop_locked(code)
 
     def evict_locked(self) -> None:
@@ -351,6 +356,7 @@ class Catalog:
                     "manifest": manifest,
                     "version": update["version"],
                     "created": time.time(),
+                    "delivered": 0.0,
                     "signed": was_signed,
                     "size": len(package),
                     "update": update,
@@ -387,13 +393,35 @@ class Catalog:
             return None
         self.purge_locked()
         code = self.by_namespace.get(namespace)
-        return self.codes.get(code) if code else None
+        entry = self.codes.get(code) if code else None
+        if not entry:
+            return None
+        delivered = entry.get("delivered") or 0
+        if delivered and time.time() - delivered > DELIVERY_GRACE:
+            self.drop_locked(code)
+            return None
+        return entry
 
     def lookup(self, code: str) -> Optional[dict]:
         with self.lock:
             self.purge_locked()
             entry = self.codes.get(code)
-            return self.public_entry(entry) if entry else None
+            if not entry or entry.get("delivered"):
+                return None
+            return self.public_entry(entry)
+
+    def mark_delivered(self, namespace: str) -> None:
+        """Called once the package has been handed to the phone.
+
+        The code stops resolving immediately and the package URL only survives
+        a short retry window, so a shared code installs one app, once.
+        """
+        namespace = re.sub(r"[^a-z0-9-]", "", namespace.lower())
+        with self.lock:
+            code = self.by_namespace.get(namespace)
+            entry = self.codes.get(code) if code else None
+            if entry and not entry.get("delivered"):
+                entry["delivered"] = time.time()
 
     def update_manifest(self, namespace: str) -> Optional[dict]:
         with self.lock:
@@ -421,12 +449,14 @@ class JeemServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Jeem/1.1.0"
+    server_version = "Jeem/1.2.0"
     sys_version = ""
     timeout = 30
 
     def log_message(self, fmt: str, *args) -> None:
-        sys.stdout.write(f"{self.client_address[0]} - {fmt % args}\n")
+        line = f"{self.client_ip()} - {fmt % args}\n"
+        with LOG_LOCK:
+            sys.stdout.write(line)
 
     def client_ip(self) -> str:
         """The requester's address, trusting the tunnel's header only on loopback."""
@@ -620,7 +650,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "ok": True,
                 "service": "jeem",
-                "version": "1.1.0",
+                "version": "1.2.0",
                 "base_url": self.server.catalog.public_base,
                 "jeem_version": release["version"] if release else None,
             }, head_only)
@@ -654,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
                 "max_upload": MAX_UPLOAD,
                 "max_staged": self.server.catalog.max_staged,
                 "max_uncompressed": MAX_UNCOMPRESSED,
-                "version": "1.1.0",
+                "version": "1.2.0",
                 "jeem": jeem,
             }, head_only)
             return
@@ -702,7 +732,12 @@ class Handler(BaseHTTPRequestHandler):
                 if data is None:
                     self.send_error_json(404, "Staged package not found.")
                     return
-                self.send_bytes(200, "application/zip", data, head_only)
+                try:
+                    self.send_bytes(200, "application/zip", data, head_only)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                if not head_only:
+                    self.server.catalog.mark_delivered(namespace)
                 return
             update = self.server.catalog.update_manifest(namespace)
             if update is None:
@@ -827,10 +862,12 @@ def serve(args: argparse.Namespace) -> int:
         print(f"No Jeem release package at {jeem_zip}; KaiOS install is disabled.")
     if not catalog.staging:
         print("Staging disabled: serving the page and the Jeem release only.")
-    elif catalog.requires_token:
-        print("Staging is on and requires a token; staged packages live in memory only.")
     else:
-        print("Staging is on without a token; staged packages live in memory only.")
+        access = "token required" if catalog.requires_token else "open"
+        print(
+            f"Staging is on ({access}); codes expire in {catalog.ttl}s, "
+            f"are single use, and live in memory only."
+        )
     if args.zip:
         if not catalog.staging:
             print("Ignoring --zip because staging is disabled.", file=sys.stderr)

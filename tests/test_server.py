@@ -142,6 +142,41 @@ class ServerTests(unittest.TestCase):
             len(self.catalog.codes[result["code"]]["package"]), result["size"]
         )
 
+    def test_code_burns_after_delivery(self) -> None:
+        result = self.catalog.stage(make_zip())
+        with self.request(f"/api/apps/{result['code']}") as response:
+            self.assertEqual(response.status, 200)
+        with self.request(f"/apps/{result['namespace']}/application.zip") as response:
+            self.assertEqual(response.status, 200)
+
+        # The code is spent, but the package URL survives briefly for retries.
+        self.expect_status(self.base, f"/api/apps/{result['code']}", 404)
+        with self.request(f"/apps/{result['namespace']}/manifest.webmanifest") as response:
+            self.assertEqual(response.status, 200)
+        with self.request(f"/apps/{result['namespace']}/application.zip") as response:
+            self.assertEqual(response.status, 200)
+
+    def test_package_closes_after_the_retry_window(self) -> None:
+        result = self.catalog.stage(make_zip())
+        with self.request(f"/apps/{result['namespace']}/application.zip") as response:
+            self.assertEqual(response.status, 200)
+        with unittest.mock.patch.object(jeem_server, "DELIVERY_GRACE", 0):
+            self.expect_status(
+                self.base, f"/apps/{result['namespace']}/application.zip", 404
+            )
+            self.expect_status(self.base, f"/api/apps/{result['code']}", 404)
+        self.assertEqual(self.catalog.total, 0)
+
+    def test_head_does_not_burn_the_code(self) -> None:
+        result = self.catalog.stage(make_zip())
+        request = urllib.request.Request(
+            self.base + f"/apps/{result['namespace']}/application.zip", method="HEAD"
+        )
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 200)
+        with self.request(f"/api/apps/{result['code']}") as response:
+            self.assertEqual(response.status, 200)
+
     def test_http_upload_and_errors(self) -> None:
         with self.request("/api/stage", data=make_zip(), headers={"Content-Type": "application/zip"}) as response:
             result = json.loads(response.read())
